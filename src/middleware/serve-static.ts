@@ -1,5 +1,5 @@
 import { createReadStream, statSync, type Stats } from 'node:fs'
-import { stat } from 'node:fs/promises'
+import { readFile, stat } from 'node:fs/promises'
 import { extname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import type { Middleware } from '../compose.js'
@@ -7,6 +7,11 @@ import type Context from '../http/context.js'
 import HttpError from '../http/error.js'
 import MEDIA_TYPES from '../http/media-types.js'
 import { decode, split } from '../router/path.js'
+
+/**
+ * Size in bytes up to which files are read at once, which is faster than streaming them.
+ */
+const MAX_READ_SIZE = 64 * 1024
 
 /**
  * Settings for `serveStatic()`.
@@ -93,7 +98,7 @@ export function serveStatic(directory: string | URL, options: StaticOptions = {}
     if (control !== undefined) ctx.response.set('cache-control', control)
 
     const type = types.get(extname(path).slice(1).toLowerCase()) ?? 'application/octet-stream'
-    send(ctx, join(root, ...names), stats, type)
+    await send(ctx, join(root, ...names), stats, type)
   }
 }
 
@@ -140,7 +145,7 @@ function redirect(ctx: Context): void {
 /**
  * Prepare a response with a file, or the part of it that the client asks for.
  */
-function send(ctx: Context, path: string, stats: Stats, type: string): void {
+async function send(ctx: Context, path: string, stats: Stats, type: string): Promise<void> {
   const { request, response } = ctx
   const { size, mtime } = stats
   const etag = `"${size.toString(16)}-${mtime.getTime().toString(16)}"`
@@ -155,20 +160,20 @@ function send(ctx: Context, path: string, stats: Stats, type: string): void {
     response.set('content-length', size)
     return
   }
-  if (size === 0) {
-    response.body = Buffer.alloc(0)
-    return
-  }
-
   // The client may have the start of an older version, which can't be continued with this one.
   const condition = request.get('if-range')
   const current = condition === undefined || condition === etag || condition === modified
-  const range = current ? parseRange(request.get('range') ?? '', size) : undefined
+  const range = current && size > 0 ? parseRange(request.get('range') ?? '', size) : undefined
   const { start, end } = range ?? { start: 0, end: size - 1 }
 
   if (range) {
     response.status = 206
     response.set('content-range', `bytes ${start}-${end}/${size}`)
+  }
+  if (size <= MAX_READ_SIZE) {
+    const bytes = await readFile(path)
+    response.body = range ? bytes.subarray(start, end + 1) : bytes
+    return
   }
   response.body = createReadStream(path, { start, end })
   response.set('content-length', end - start + 1)

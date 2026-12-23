@@ -120,9 +120,7 @@ export default class SealedCookies {
   constructor(cookies: Cookies, seal: Seal, secrets: readonly string[]) {
     this.#cookies = cookies
     this.#seal = seal
-    this.#keys = secrets.map((secret) =>
-      Buffer.from(hkdfSync('sha256', secret, '', seal.purpose, KEY_LENGTH)),
-    )
+    this.#keys = secrets.map((secret) => deriveKey(secret, seal.purpose))
   }
 
   /**
@@ -166,6 +164,25 @@ export default class SealedCookies {
     this.#cookies.delete(name, options)
     return this
   }
+}
+
+/**
+ * Keys that have been derived, by purpose and secret. There are only as many as the app has
+ * secrets, and deriving them again for each request takes longer than using them.
+ */
+const derivedKeys = new Map<string, Buffer>()
+
+/**
+ * Get the key for a purpose from a secret.
+ */
+function deriveKey(secret: string, purpose: string): Buffer {
+  const id = `${purpose};${secret}`
+  let key = derivedKeys.get(id)
+  if (!key) {
+    key = Buffer.from(hkdfSync('sha256', secret, '', purpose, KEY_LENGTH))
+    derivedKeys.set(id, key)
+  }
+  return key
 }
 
 /**

@@ -38,6 +38,7 @@ describe('serveStatic', () => {
       'public/100%.txt': 'percent',
       'public/data.custom': 'custom',
       'public/zero.css': '',
+      'public/large.txt': '0123456789'.repeat(10_000),
       'public/docs/index.html': 'docs',
       'public/docs/page.html': 'page',
     }
@@ -159,6 +160,17 @@ describe('serveStatic', () => {
 
     expect(headers.location).toBe(location)
     expect(status).toBe(location ? 301 : 200)
+  })
+
+  it('sends large files, whole or in part', async () => {
+    const whole = await send('/large.txt')
+    expect(whole.headers['content-length']).toBe('100000')
+    expect(whole.body).toBe('0123456789'.repeat(10_000))
+
+    const part = await send('/large.txt', { headers: { range: 'bytes=70001-70003' } })
+    expect(part.status).toBe(206)
+    expect(part.headers['content-length']).toBe('3')
+    expect(part.body).toBe('123')
   })
 
   it('sends only headers for HEAD', async () => {
