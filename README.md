@@ -25,6 +25,8 @@ app.use((ctx) => {
 createServer(await app.listener()).listen(3000)
 ```
 
+See the [documentation](docs/README.md) to get started.
+
 Ramverk speaks HTTP/1.1. To serve clients over HTTP/2, put a proxy such as nginx or a CDN in front of it.
 
 Requires Node.js 26 or later. Ramverk is in early development, so expect the API to change.
