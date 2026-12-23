@@ -73,7 +73,7 @@ If no file is selected, the field is left out of the body.
 | `http.body.maxFiles` | 20 files |
 | `http.body.maxMultipartSize` | 110 MiB for the whole body |
 
-Larger uploads get a 413 error. To accept larger files, raise both size limits. If you use a proxy, it may have [a limit of its own](deployment.md#example-with-nginx).
+Larger uploads get a 413 error. To accept larger files, raise both size limits. If you use a proxy, it may have [limits of its own](deployment.md#limit-uploads), which can also differ between paths.
 
 Uploads are saved before any middleware runs, so also before you check if the user is logged in. Anyone who can reach the app can therefore use disk space for as long as their request lasts. Lower the limits if you don't need large files:
 

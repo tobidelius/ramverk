@@ -38,20 +38,30 @@ server {
   ssl_certificate /etc/ssl/example.com.pem;
   ssl_certificate_key /etc/ssl/example.com.key;
 
-  client_max_body_size 110m;
+  client_max_body_size 2m;
+
+  proxy_http_version 1.1;
+  proxy_set_header connection "";
+  proxy_set_header host $host;
+  proxy_set_header x-forwarded-host $host;
+  proxy_set_header x-forwarded-proto $scheme;
 
   location / {
     proxy_pass http://127.0.0.1:3000;
-    proxy_http_version 1.1;
-    proxy_set_header connection "";
-    proxy_set_header host $host;
-    proxy_set_header x-forwarded-host $host;
-    proxy_set_header x-forwarded-proto $scheme;
+  }
+
+  location /videos {
+    client_max_body_size 110m;
+    proxy_pass http://127.0.0.1:3000;
   }
 }
 ```
 
-nginx refuses bodies over 1 MB unless you set `client_max_body_size`. Here it matches the default of `http.body.maxMultipartSize`.
+### Limit uploads
+
+nginx refuses bodies over 1 MB unless you set `client_max_body_size`. In the example, only `/videos` accepts large uploads, with the same limit as the default of `http.body.maxMultipartSize`.
+
+By default, nginx receives the whole body before it passes the request on, and stores large ones on its own disk. The app can't prevent that, so use this setting to protect the server from large uploads. Keep the [limits in the app](configuration.md#limits) too, since they also apply if a proxy passes the body straight on.
 
 With the proxy on the same machine, listen only on the local address, so nothing else can reach the app:
 
