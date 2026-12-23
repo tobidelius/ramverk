@@ -57,6 +57,24 @@ Code before `await next()` runs on the way in, and code after it on the way out.
 
 Middleware that doesn't call `next()` stops there, and the rest never runs.
 
+## Add routes
+
+Use `app.map()` to answer different paths. Replace the `app.use()` that says hello with this:
+
+```ts
+app.map('/', (routes) => {
+  routes.get('/', (ctx) => {
+    ctx.response.body = 'Home'
+  })
+
+  routes.get('/hello/:name', (ctx) => {
+    ctx.response.body = `Hello ${ctx.params.name}`
+  })
+})
+```
+
+Other paths now get a 404 response. See [Routing](guide/routing.md) for more.
+
 ## Read a form or JSON body
 
 Ramverk parses forms, file uploads and JSON before your middleware runs. The result is in `ctx.request.body`:
@@ -89,6 +107,7 @@ Any other error becomes a 500 response. In development, the response includes th
 
 ## Next steps
 
+- [Routing](guide/routing.md)
 - [Configuration](guide/configuration.md)
 - [Cookies](guide/cookies.md)
 - [Deployment](guide/deployment.md)

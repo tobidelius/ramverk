@@ -5,6 +5,7 @@ describe('index', () => {
     expect(Object.keys(ramverk).sort()).toEqual([
       'Application',
       'HttpError',
+      'Routes',
       'Store',
       'UploadedFile',
       'UrlencodedError',

@@ -1,4 +1,5 @@
 import type Context from './http/context.js'
+import type { Params, ParamsOf } from './router/match.js'
 
 /**
  * Runs the rest of the middleware, and resolves when all of it has finished.
@@ -30,7 +31,10 @@ export type Next = () => Promise<void>
  * }
  * ```
  */
-export type Middleware = (ctx: Context, next: Next) => unknown
+export type Middleware<P extends string | Params = Params> = (
+  ctx: Context<ParamsOf<P>>,
+  next: Next,
+) => unknown
 
 /**
  * Combine middleware into a single function that runs them in order.

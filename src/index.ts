@@ -6,6 +6,11 @@ export { config, type ConfigKey, type Configuration } from './configuration.js'
 export { default as compose, type Middleware, type Next } from './compose.js'
 export { state, type default as Context, type State, type StateKey } from './http/context.js'
 
+// Routing
+export { default as Routes } from './router/routes.js'
+export type { Handler, Handlers } from './router/handler.js'
+export type { Match, Params, RouteParams } from './router/match.js'
+
 // Request
 export type { default as Request } from './http/request.js'
 export type { BodyParams } from './http/body.js'

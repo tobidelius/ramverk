@@ -7,6 +7,7 @@ Ramverk is in early development, so expect both the API and these pages to chang
 ## Guide
 
 - [Configuration](guide/configuration.md): change settings, add your own, and see every default.
+- [Routing](guide/routing.md): match methods and paths, and group routes.
 - [Cookies](guide/cookies.md): plain, signed and encrypted cookies.
 - [Deployment](guide/deployment.md): run behind a proxy, in production.
 

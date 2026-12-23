@@ -3,6 +3,7 @@ import type Application from '../application.js'
 import Cookies from './cookies.js'
 import Request from './request.js'
 import Response from './response.js'
+import type { Params } from '../router/match.js'
 import Store, { createKey, type StoreKey } from '../store.js'
 
 /**
@@ -71,7 +72,7 @@ export function state<T>(name: string, init?: () => T): StateKey<T> {
  * `P` types {@link Context.params}. Routes set it from their pattern, so handlers rarely name
  * it themselves.
  */
-export default class Context extends Store<State, 'state'> {
+export default class Context<P extends Params = Params> extends Store<State, 'state'> {
   /**
    * Application that handles the request, for its config and other app-wide services.
    *
@@ -100,6 +101,21 @@ export default class Context extends Store<State, 'state'> {
    * ```
    */
   readonly cookies: Cookies
+
+  /**
+   * Decoded values of the parameters in the matched route, by name. Empty until a route has
+   * matched, which is after all middleware added with `app.use()`.
+   *
+   * They come from the client and can contain anything, `/` and `..` included, so don't use them
+   * as file paths unchecked.
+   *
+   * ```ts
+   * routes.get('/users/:id', (ctx) => {
+   *   ctx.params.id // '42' for /users/42
+   * })
+   * ```
+   */
+  params: P = Object.create(null)
 
   /**
    * Create the context for a request that `app` handles.

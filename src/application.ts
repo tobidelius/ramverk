@@ -13,6 +13,8 @@ import Context from './http/context.js'
 import HttpError from './http/error.js'
 import { isValidHost } from './http/request.js'
 import type Response from './http/response.js'
+import type { Params, RouteParams } from './router/match.js'
+import Routes from './router/routes.js'
 import Store from './store.js'
 
 /**
@@ -52,9 +54,9 @@ export interface ApplicationHooks {
 /**
  * Root of a ramverk application.
  *
- * Holds the environment the application runs in, its middleware and its configuration.
+ * Holds the environment the application runs in, its middleware, routes and configuration.
  * Configuration is read and written on the app itself with `get()`, `set()` and `has()`.
- * Configuration and middleware can't be changed once the application has booted.
+ * Configuration, middleware and routes can't be changed once the application has booted.
  *
  * ```ts
  * const app = new Application()
@@ -76,6 +78,11 @@ export default class Application extends Store<Configuration, 'config'> {
    * Middleware in the order it was added, run for every request.
    */
   readonly #middleware: Middleware[] = []
+
+  /**
+   * Routes added with `map()`. Undefined without any, since the app then has no paths to refuse.
+   */
+  #routes?: Routes
 
   /**
    * Hooks in the order they were added, by event.
@@ -132,6 +139,38 @@ export default class Application extends Store<Configuration, 'config'> {
       }
     }
     this.#middleware.push(...middleware)
+    return this
+  }
+
+  /**
+   * Add routes under a path prefix, from a router or a function that adds them to a new one.
+   *
+   * Routes run after all middleware added with `use()`, also middleware added later, and only if
+   * every middleware calls `next()`. A path without a route becomes a 404 error, and one without
+   * a route for the method a 405 error. Without any call to `map()`, there are no such errors.
+   *
+   * ```ts
+   * app.map('/', (routes) => {
+   *   routes.get('/users/:id', (ctx) => {
+   *     ctx.response.body = `User ${ctx.params.id}`
+   *   })
+   * })
+   * app.map('/admin', adminRoutes)
+   * ```
+   *
+   * @throws {TypeError} When `routes` is neither a router nor a function.
+   * @throws {Error} When the prefix is invalid or ends with a wildcard, a parameter name
+   * conflicts with an existing prefix, or the application is locked, which it is after boot.
+   * `boot` hooks can still add routes.
+   * @see Routes.map
+   */
+  map<Prefix extends string>(
+    prefix: Prefix,
+    routes: Routes<Params> | ((routes: Routes<RouteParams<Prefix>>) => void),
+  ): this {
+    if (this.locked) throw new Error("Routes can't be added once the application is locked")
+    this.#routes ??= new Routes()
+    this.#routes.map(prefix, routes as Routes<Params>)
     return this
   }
 
@@ -204,7 +243,7 @@ export default class Application extends Store<Configuration, 'config'> {
   }
 
   /**
-   * Run the `boot` hooks, then lock configuration and middleware against changes.
+   * Run the `boot` hooks, then lock configuration, middleware and routes against changes.
    *
    * Hooks run only once: later calls return the result of the first. `listener()` boots the
    * application for you, so call this only to boot without handling requests, such as in a
@@ -218,6 +257,7 @@ export default class Application extends Store<Configuration, 'config'> {
       for (const hook of this.#hooks.boot) await hook(this)
       this.#checkLimits()
       this.#checkSecret()
+      this.#routes?.lock()
       this.lock()
     })()
     return this.#booted
@@ -310,7 +350,7 @@ export default class Application extends Store<Configuration, 'config'> {
           }
         },
       })
-      await run(ctx)
+      await run(ctx, () => this.#route(ctx))
       await this.#send(ctx.response)
     } catch (error) {
       this.report(error, ctx)
@@ -322,6 +362,25 @@ export default class Application extends Store<Configuration, 'config'> {
         res.destroy()
       }
     }
+  }
+
+  /**
+   * Run the route for a request, if the app has any routes.
+   *
+   * @throws {HttpError} With status 404 if no route has the path, and 405 if none of those that
+   * do has the method.
+   */
+  async #route(ctx: Context): Promise<void> {
+    if (!this.#routes) return
+
+    const match = this.#routes.find(ctx.request.method, ctx.request.pathname)
+    if (!match) throw new HttpError(404)
+    if (!match.handler) {
+      throw new HttpError(405, undefined, { headers: { allow: match.methods.join(', ') } })
+    }
+
+    ctx.params = match.params
+    await match.handler(ctx)
   }
 
   /**
