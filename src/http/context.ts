@@ -1,5 +1,6 @@
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import type Application from '../application.js'
+import Cookies from './cookies.js'
 import Request from './request.js'
 import Response from './response.js'
 import Store, { createKey, type StoreKey } from '../store.js'
@@ -56,7 +57,7 @@ export function state<T>(name: string, init?: () => T): StateKey<T> {
 /**
  * Everything about the request being handled, passed to every middleware.
  *
- * Holds the app, the request, the response and request state. State is read and written on
+ * Holds the app, the request, the response, cookies and request state. State is read and written on
  * the context itself with `get()`, `set()` and `has()`, and lives as long as the request.
  *
  * ```ts
@@ -91,6 +92,16 @@ export default class Context extends Store<State, 'state'> {
   readonly response: Response
 
   /**
+   * Cookies from the request, and changes to send with the response.
+   *
+   * ```ts
+   * ctx.cookies.set('theme', 'dark')
+   * ctx.cookies.get('theme') // 'dark'
+   * ```
+   */
+  readonly cookies: Cookies
+
+  /**
    * Create the context for a request that `app` handles.
    *
    * @internal
@@ -108,5 +119,8 @@ export default class Context extends Store<State, 'state'> {
       },
     })
     this.response = new Response(res)
+    this.cookies = new Cookies(this.request, this.response, () =>
+      [app.get('http.cookies.secret')].flat(),
+    )
   }
 }

@@ -204,6 +204,29 @@ describe('Application', () => {
     })
   })
 
+  describe('http.cookies.secret', () => {
+    const secret = 'a'.repeat(32)
+
+    it.each([undefined, '', 'a'.repeat(31), [], [secret, 'short']])(
+      'refuses to boot with %j',
+      async (value) => {
+        const app = new Application().set('http.cookies.secret', value as string)
+
+        await expect(app.boot()).rejects.toThrow(
+          new RangeError(
+            'Configuration "http.cookies.secret" must be at least 32 characters, or a list of such secrets',
+          ),
+        )
+      },
+    )
+
+    it.each([secret, [secret, secret]])('boots with %j', async (value) => {
+      await expect(
+        new Application().set('http.cookies.secret', value).boot(),
+      ).resolves.toBeUndefined()
+    })
+  })
+
   describe('after boot', () => {
     it('refuses changes to configuration, which can still be read', async () => {
       const app = new Application()

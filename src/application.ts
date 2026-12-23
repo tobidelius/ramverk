@@ -29,6 +29,11 @@ const LIMITS = [
 ] as const satisfies (keyof Configuration)[]
 
 /**
+ * Minimum length of a secret. Shorter ones could be guessed by trying.
+ */
+const MIN_SECRET_LENGTH = 32
+
+/**
  * Functions that can be added with `app.on()`, by event. Return values are ignored.
  */
 export interface ApplicationHooks {
@@ -205,13 +210,14 @@ export default class Application extends Store<Configuration, 'config'> {
    * application for you, so call this only to boot without handling requests, such as in a
    * script or a worker.
    *
-   * Rejects with the error of the first hook that fails, or with a `RangeError` when a limit in
-   * the configuration is invalid.
+   * Rejects with the error of the first hook that fails, or with a `RangeError` when a limit or
+   * secret in the configuration is invalid.
    */
   boot(): Promise<void> {
     this.#booted ??= (async () => {
       for (const hook of this.#hooks.boot) await hook(this)
       this.#checkLimits()
+      this.#checkSecret()
       this.lock()
     })()
     return this.#booted
@@ -229,6 +235,21 @@ export default class Application extends Store<Configuration, 'config'> {
           `Configuration "${key}" must be a non-negative integer or Infinity, got ${value}`,
         )
       }
+    }
+  }
+
+  /**
+   * Refuse secrets that are too short, or missing because an environment variable isn't set.
+   */
+  #checkSecret(): void {
+    if (!this.has('http.cookies.secret')) return
+    const secrets = [this.get('http.cookies.secret')].flat()
+    const valid = (secret: unknown) =>
+      typeof secret === 'string' && secret.length >= MIN_SECRET_LENGTH
+    if (secrets.length === 0 || !secrets.every(valid)) {
+      throw new RangeError(
+        `Configuration "http.cookies.secret" must be at least ${MIN_SECRET_LENGTH} characters, or a list of such secrets`,
+      )
     }
   }
 

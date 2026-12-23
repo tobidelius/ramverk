@@ -40,6 +40,18 @@ export interface Configuration {
   'http.trustProxy': boolean
 
   /**
+   * Secret that signs and encrypts cookies, of at least 32 characters. It has no default, and
+   * is only needed for `ctx.cookies.signed` and `ctx.cookies.encrypted`.
+   *
+   * Create one with `openssl rand -hex 32`, and keep it out of the source code. Anyone who has it
+   * can read and fake cookies.
+   *
+   * To change it without losing existing cookies, use a list with the new secret first. The
+   * first one is used for new cookies, and the others only to read old ones.
+   */
+  'http.cookies.secret': string | readonly string[]
+
+  /**
    * Maximum size in bytes of urlencoded input, like the query string.
    *
    * Defaults to 4 MiB. Larger input is refused with a 400 error.
