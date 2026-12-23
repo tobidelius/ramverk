@@ -1,11 +1,15 @@
 import { once } from 'node:events'
+import { createReadStream, existsSync } from 'node:fs'
 import { createServer, request, type IncomingMessage, type Server } from 'node:http'
-import type { AddressInfo } from 'node:net'
+import { connect as connectHttp2, createServer as createHttp2Server } from 'node:http2'
+import { connect, type AddressInfo } from 'node:net'
+import { dirname } from 'node:path'
 import { Readable } from 'node:stream'
 import Application from '../../src/application.js'
 import type { Middleware } from '../../src/compose.js'
 import Context from '../../src/http/context.js'
 import HttpError from '../../src/http/error.js'
+import type { UploadedFile } from '../../src/http/multipart.js'
 import type { ResponseBody } from '../../src/http/response.js'
 
 describe('Application.listener', () => {
@@ -66,6 +70,50 @@ describe('Application.listener', () => {
     expect(await response.text()).toBe('Skapad å')
   })
 
+  it('sends text as text/plain unless it has another type', async () => {
+    app.use((ctx) => {
+      if (ctx.request.pathname === '/html') ctx.response.set('content-type', 'text/html')
+      ctx.response.body = ctx.request.pathname === '/bytes' ? Buffer.from('a') : '<b>a</b>'
+    })
+    const type = async (path: string) => (await fetch(origin + path)).headers.get('content-type')
+
+    expect(await type('/text')).toBe('text/plain; charset=utf-8')
+    expect(await type('/html')).toBe('text/html')
+    expect(await type('/bytes')).toBeNull()
+  })
+
+  it('refuses an invalid host before running middleware', async () => {
+    const handler = vi.fn()
+    app.use(handler)
+
+    const req = request(origin, { headers: { host: 'a"><b' } }).end()
+    const [res] = (await once(req, 'response')) as [IncomingMessage]
+    res.resume()
+
+    expect(res.statusCode).toBe(400)
+    expect(handler).not.toHaveBeenCalled()
+  })
+
+  it('handles HTTP/2 requests', async () => {
+    app.use((ctx) => {
+      ctx.response.body = ctx.request.url
+    })
+    // Node's types for HTTP/2 don't accept its own HTTP/1 request listeners.
+    const listener = (await app.listener()) as unknown as Parameters<typeof createHttp2Server>[1]
+    const http2 = createHttp2Server({}, listener).listen(0, '127.0.0.1')
+    await once(http2, 'listening')
+    const host = `127.0.0.1:${(http2.address() as AddressInfo).port}`
+    const client = connectHttp2(`http://${host}`)
+
+    try {
+      const body = Buffer.concat(await client.request({ ':path': '/a?b' }).toArray())
+      expect(body.toString()).toBe(`http://${host}/a?b`)
+    } finally {
+      client.destroy()
+      http2.close()
+    }
+  })
+
   it('creates a context for each request', async () => {
     const seen = new Set<Context>()
     app.use((ctx) => {
@@ -117,6 +165,155 @@ describe('Application.listener', () => {
     })
 
     expect(await (await fetch(origin)).text()).toBe('raw')
+  })
+
+  describe('request body', () => {
+    const json = { 'content-type': 'application/json' }
+
+    it('is parsed before any middleware runs', async () => {
+      const seen: unknown[] = []
+      app.use(
+        (ctx, next) => {
+          seen.push(ctx.request.body.name)
+          return next()
+        },
+        (ctx) => {
+          seen.push(ctx.request.body.name)
+        },
+      )
+
+      await fetch(origin, { method: 'POST', body: new URLSearchParams({ name: 'Ada' }) })
+      await fetch(origin, { method: 'POST', headers: json, body: '{"name":"Grace"}' })
+
+      expect(seen).toEqual(['Ada', 'Ada', 'Grace', 'Grace'])
+    })
+
+    it('can be read by middleware when it has another type', async () => {
+      app.use(async (ctx) => {
+        ctx.response.body = Buffer.concat(await ctx.request.raw.toArray())
+      })
+
+      expect(await (await fetch(origin, { method: 'POST', body: 'plain' })).text()).toBe('plain')
+    })
+
+    it.each([
+      ['http.body.maxSize', 5, 413],
+      ['http.urlencoded.maxParams', 1, 400],
+      ['http.urlencoded.maxDepth', 1, 400],
+    ] as const)('is limited by %s', async (key, limit, status) => {
+      const handler = vi.fn()
+      const hook = vi.fn()
+      app.set(key, limit).use(handler).on('error', hook)
+
+      const response = await fetch(origin, {
+        method: 'POST',
+        body: new URLSearchParams('a[b]=1&c=2'),
+      })
+
+      expect(response.status).toBe(status)
+      expect(handler).not.toHaveBeenCalled()
+      expect(hook).toHaveBeenCalledTimes(1)
+    })
+
+    it('gives a 413 for a large body of unknown length, and keeps the connection', async () => {
+      app.set('http.body.maxSize', 100_000)
+      // A raw socket, since Node's client gives up the connection when answered early.
+      const socket = connect((server.address() as AddressInfo).port, '127.0.0.1')
+      let received = ''
+      socket.on('data', (data) => {
+        received += data
+      })
+      const chunk = `10000\r\n${' '.repeat(0x10000)}\r\n`
+
+      try {
+        socket.write('POST / HTTP/1.1\r\nhost: example.com\r\n')
+        socket.write('content-type: application/json\r\ntransfer-encoding: chunked\r\n\r\n')
+        socket.write(chunk.repeat(20))
+        await vi.waitFor(() => expect(received).toContain('HTTP/1.1 413 '))
+
+        socket.write(`${chunk.repeat(20)}0\r\n\r\n`)
+        socket.write('GET / HTTP/1.1\r\nhost: example.com\r\n\r\n')
+        await vi.waitFor(() => expect(received).toContain('HTTP/1.1 200 '))
+      } finally {
+        socket.destroy()
+      }
+    })
+
+    describe('with files', () => {
+      function upload(...sizes: number[]): FormData {
+        const form = new FormData()
+        for (const size of sizes) form.append('files[]', new Blob(['a'.repeat(size)]), 'a.txt')
+        return form
+      }
+
+      it('has the files until the response has been sent', async () => {
+        let path = ''
+        app.use(async (ctx) => {
+          const [file] = ctx.request.body.files as UploadedFile[]
+          path = file?.path ?? ''
+          ctx.response.body = createReadStream(path)
+        })
+
+        const response = await fetch(origin, { method: 'POST', body: upload(300_000) })
+
+        expect((await response.text()).length).toBe(300_000)
+        await vi.waitFor(() => expect(existsSync(dirname(path))).toBe(false))
+      })
+
+      it.each([
+        ['http.body.maxFileSize', 9],
+        ['http.body.maxFiles', 1],
+        ['http.body.maxMultipartSize', 100],
+      ] as const)('is limited by %s', async (key, limit) => {
+        app.set(key, limit)
+
+        expect((await fetch(origin, { method: 'POST', body: upload(10, 10) })).status).toBe(413)
+      })
+
+      it('keeps the connection after refusing a file', async () => {
+        app.set('http.body.maxFileSize', 10)
+        const socket = connect((server.address() as AddressInfo).port, '127.0.0.1')
+        let received = ''
+        socket.on('data', (data) => {
+          received += data
+        })
+        const rest = 'a'.repeat(1_000_000)
+
+        try {
+          const start =
+            '--x\r\ncontent-disposition: form-data; name="a"; filename="a"\r\n\r\naaaaaaaaaaaaaaaaaaaa'
+          socket.write('POST / HTTP/1.1\r\nhost: example.com\r\n')
+          socket.write('content-type: multipart/form-data; boundary=x\r\n')
+          socket.write(`content-length: ${start.length + rest.length}\r\n\r\n${start}`)
+          await vi.waitFor(() => expect(received).toContain('HTTP/1.1 413 '))
+
+          socket.write(`${rest}GET / HTTP/1.1\r\nhost: example.com\r\n\r\n`)
+          await vi.waitFor(() => expect(received).toContain('HTTP/1.1 200 '))
+        } finally {
+          socket.destroy()
+        }
+      })
+    })
+
+    it('is a client error when the client disconnects halfway', async () => {
+      const handler = vi.fn()
+      const hook = vi.fn()
+      app.use(handler).on('error', hook)
+      const req = request(origin, {
+        method: 'POST',
+        headers: { ...json, 'content-length': 100 },
+      })
+      req.on('error', () => {})
+      const received = once(server, 'request')
+      req.write('{')
+      await received
+
+      req.destroy()
+
+      await vi.waitFor(() => expect(hook).toHaveBeenCalledTimes(1))
+      expect(hook.mock.calls[0]?.[0]).toMatchObject({ status: 400, message: 'Request was aborted' })
+      expect(handler).not.toHaveBeenCalled()
+    })
   })
 
   describe('streams', () => {

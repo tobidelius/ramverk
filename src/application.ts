@@ -8,10 +8,25 @@ import { Readable } from 'node:stream'
 import { inspect } from 'node:util'
 import compose, { type Middleware } from './compose.js'
 import type { Configuration } from './configuration.js'
+import parseBody from './http/body.js'
 import Context from './http/context.js'
 import HttpError from './http/error.js'
+import { isValidHost } from './http/request.js'
 import type Response from './http/response.js'
 import Store from './store.js'
+
+/**
+ * Configuration keys that hold a limit.
+ */
+const LIMITS = [
+  'http.urlencoded.maxSize',
+  'http.urlencoded.maxParams',
+  'http.urlencoded.maxDepth',
+  'http.body.maxSize',
+  'http.body.maxFileSize',
+  'http.body.maxFiles',
+  'http.body.maxMultipartSize',
+] as const satisfies (keyof Configuration)[]
 
 /**
  * Functions that can be added with `app.on()`, by event. Return values are ignored.
@@ -82,6 +97,7 @@ export default class Application extends Store<Configuration, 'config'> {
       'http.body.maxSize': 1024 * 1024,
       'http.body.maxFileSize': 100 * 1024 * 1024,
       'http.body.maxFiles': 20,
+      'http.body.maxMultipartSize': 110 * 1024 * 1024,
     })
     this.env = env
   }
@@ -189,16 +205,32 @@ export default class Application extends Store<Configuration, 'config'> {
    * application for you, so call this only to boot without handling requests, such as in a
    * script or a worker.
    *
-   * Rejects with the error of the first hook that fails.
+   * Rejects with the error of the first hook that fails, or with a `RangeError` when a limit in
+   * the configuration is invalid.
    */
   boot(): Promise<void> {
     this.#booted ??= (async () => {
       for (const hook of this.#hooks.boot) await hook(this)
+      this.#checkLimits()
       this.lock()
     })()
     return this.#booted
   }
   #booted?: Promise<void>
+
+  /**
+   * Refuse limits such as `NaN`, which every size is within.
+   */
+  #checkLimits(): void {
+    for (const key of LIMITS) {
+      const value = this.get(key)
+      if (value !== Number.POSITIVE_INFINITY && !(Number.isInteger(value) && value >= 0)) {
+        throw new RangeError(
+          `Configuration "${key}" must be a non-negative integer or Infinity, got ${value}`,
+        )
+      }
+    }
+  }
 
   /**
    * Boot the application and create a function that handles requests with it, for use with
@@ -211,11 +243,14 @@ export default class Application extends Store<Configuration, 'config'> {
    * createServer(await app.listener()).listen(3000)
    * ```
    *
+   * Urlencoded, multipart and JSON bodies are parsed before any middleware runs. If that
+   * fails, or the host is invalid, no middleware runs, and the error is handled like one thrown by middleware.
+   *
    * The response is sent once all middleware has run. An error thrown by middleware is passed
    * to the `error` hooks and becomes an error response, see `HttpError`. To send your own error
    * responses, catch errors in the first middleware and pass them to `report()`.
    *
-   * Rejects when a `boot` hook fails.
+   * Rejects when `boot()` does.
    */
   async listener(): Promise<RequestListener> {
     await this.boot()
@@ -235,6 +270,23 @@ export default class Application extends Store<Configuration, 'config'> {
   ): Promise<void> {
     const ctx = new Context(this, req, res)
     try {
+      if (!isValidHost(ctx.request.host)) throw new HttpError(400, 'Invalid host')
+      ctx.request.body = await parseBody(ctx.request, {
+        maxSize: this.get('http.body.maxSize'),
+        maxParams: this.get('http.urlencoded.maxParams'),
+        maxDepth: this.get('http.urlencoded.maxDepth'),
+        maxFileSize: this.get('http.body.maxFileSize'),
+        maxFiles: this.get('http.body.maxFiles'),
+        maxMultipartSize: this.get('http.body.maxMultipartSize'),
+        onFiles: (remove) => {
+          const cleanup = () => remove().catch((error) => this.report(error, ctx))
+          if (res.destroyed) {
+            cleanup()
+          } else {
+            res.once('close', cleanup)
+          }
+        },
+      })
       await run(ctx)
       await this.#send(ctx.response)
     } catch (error) {
@@ -264,6 +316,11 @@ export default class Application extends Store<Configuration, 'config'> {
     // body that a 304 or HEAD response leaves out.
     const bodyless = status === 204 || status === 304
     const head = raw.req.method === 'HEAD'
+
+    if (typeof body === 'string' && !bodyless && !raw.hasHeader('content-type')) {
+      // Without a type, browsers guess, and could run text from users as HTML.
+      raw.setHeader('content-type', 'text/plain; charset=utf-8')
+    }
 
     if (body instanceof Readable) {
       if (!bodyless && !head) await this.#writeStream(raw, body)

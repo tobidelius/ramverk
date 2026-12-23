@@ -62,8 +62,10 @@ export default class Response {
    *
    * Removes `content-length`, since it belongs to the old body: set it after the body when you
    * know the length of a stream. Streams are destroyed when the response closes, even if they
-   * were replaced or never sent. Objects are not converted to JSON, and `content-type` is not
-   * set for you.
+   * were replaced or never sent. Objects are not converted to JSON.
+   *
+   * Text is sent as `text/plain` unless you set `content-type`. Bytes and streams have no
+   * default, so set it for those.
    *
    * ```ts
    * ctx.response.body = 'Hello'

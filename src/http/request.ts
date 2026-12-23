@@ -1,6 +1,7 @@
 import type { IncomingHttpHeaders, IncomingMessage } from 'node:http'
 import { isIP } from 'node:net'
 import type { TLSSocket } from 'node:tls'
+import type { BodyParams } from './body.js'
 import parseUrlencoded, { type UrlencodedOptions, type UrlencodedParams } from './urlencoded.js'
 
 /**
@@ -8,6 +9,20 @@ import parseUrlencoded, { type UrlencodedOptions, type UrlencodedParams } from '
  * servers must accept.
  */
 const ORIGIN = /^https?:\/\/([^/?]*)/i
+
+/**
+ * Domain name, IPv4 address or bracketed IPv6 address in lowercase, with an optional port.
+ */
+const HOST = /^(?:[a-z\d._-]+|\[[a-f\d:.]+\])(?::\d*)?$/
+
+/**
+ * Whether a host is safe to use in URLs. An empty host is valid, since HTTP/1.0 allows it.
+ *
+ * @internal
+ */
+export function isValidHost(host: string): boolean {
+  return host === '' || HOST.test(host)
+}
 
 /**
  * Settings for how a request is interpreted.
@@ -74,9 +89,18 @@ export default class Request {
   readonly #urlencoded: UrlencodedOptions
 
   /**
-   * Parsed body, empty until it has been read.
+   * Parsed urlencoded, multipart or JSON body, available to all middleware. Empty if there is none, or if
+   * it has another type, which can be read from `raw`.
+   *
+   * Uploaded files are instances of `UploadedFile`, and are deleted when the response closes.
+   * JSON that isn't an object, such as an array, is stored under `_json`.
+   *
+   * ```ts
+   * // user[name]=Ada, or { "user": { "name": "Ada" } }
+   * ctx.request.body // { user: { name: 'Ada' } }
+   * ```
    */
-  body: UrlencodedParams = Object.create(null)
+  body: BodyParams = Object.create(null)
 
   /**
    * Wrap Node's raw request.
@@ -132,7 +156,8 @@ export default class Request {
    * Host in lowercase, including the port if the client sent one, such as
    * `www.example.com:3000`.
    *
-   * It comes from the client, so don't trust it. Empty if the client didn't send a host, which
+   * It comes from the client, so don't trust it to be one of your own. The app refuses requests
+   * where it has invalid characters with a 400 error. Empty if the client didn't send a host, which
    * only HTTP/1.0 allows.
    */
   get host(): string {
@@ -140,6 +165,8 @@ export default class Request {
       this.#forwarded('x-forwarded-host') ??
       // The host of an absolute target takes precedence over the header.
       ORIGIN.exec(this.#target)?.[1] ??
+      // HTTP/2 has this in place of the host header.
+      this.get(':authority') ??
       this.get('host') ??
       ''
     ).toLowerCase()

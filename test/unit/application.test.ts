@@ -33,6 +33,7 @@ describe('Application', () => {
     expect(app.get('http.body.maxSize')).toBe(1_048_576)
     expect(app.get('http.body.maxFileSize')).toBe(104_857_600)
     expect(app.get('http.body.maxFiles')).toBe(20)
+    expect(app.get('http.body.maxMultipartSize')).toBe(115_343_360)
   })
 
   it('does not share configuration between applications', () => {
@@ -174,6 +175,32 @@ describe('Application', () => {
       await expect(app.boot()).rejects.toThrow('no database')
       await expect(app.listener()).rejects.toThrow('no database')
       expect(later).not.toHaveBeenCalled()
+    })
+  })
+
+  describe('limits', () => {
+    it.each([Number.NaN, -1, 1.5, '10', undefined])('refuse to boot with %s', async (value) => {
+      const app = new Application().set('http.body.maxSize', value as number)
+
+      await expect(app.boot()).rejects.toThrow(
+        new RangeError(
+          `Configuration "http.body.maxSize" must be a non-negative integer or Infinity, got ${value}`,
+        ),
+      )
+    })
+
+    it('are checked after boot hooks have run', async () => {
+      const app = new Application().on('boot', (app) => {
+        app.set('http.body.maxFiles', Number.NaN)
+      })
+
+      await expect(app.listener()).rejects.toThrow(RangeError)
+    })
+
+    it.each([0, Number.POSITIVE_INFINITY])('can be %d', async (value) => {
+      await expect(
+        new Application().set('http.body.maxFiles', value).boot(),
+      ).resolves.toBeUndefined()
     })
   })
 
