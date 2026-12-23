@@ -52,9 +52,30 @@ app.map('/admin', (admin) => {
 
 Middleware in a group only runs when one of its routes matches, so `/admin/missing` gives a 404 without running `requireLogin`.
 
+## Nest groups
+
+Groups have a `map()` method too, which works the same way as `app.map()`:
+
+```ts
+app.map('/orgs/:org', (org) => {
+  org.use(loadOrg)
+  org.get('/', showOrg) // /orgs/:org
+
+  org.map('/repos', (repos) => {
+    repos.use(requireMember)
+    repos.get('/:repo', (ctx) => {
+      // /orgs/:org/repos/:repo
+      ctx.response.body = `${ctx.params.org}/${ctx.params.repo}`
+    })
+  })
+})
+```
+
+Prefixes are joined, and routes get the parameters of every prefix above them. Middleware runs from the outside in, so a request for `/orgs/a/repos/b` runs `loadOrg`, then `requireMember`, then the route.
+
 ## Split routes into files
 
-Create a `Routes` object and map it where you want it:
+Create a `Routes` object and map it where you want it, in the app or in another group:
 
 ```ts
 import { Application, Routes } from 'ramverk'
@@ -67,7 +88,7 @@ const app = new Application()
 app.map('/posts', posts)
 ```
 
-Groups can be nested with `routes.map()`, which works the same way. If the prefix has parameters, name them to get the right types:
+If the prefix has parameters, name them to get the right types:
 
 ```ts
 import { Application, Routes, type RouteParams } from 'ramverk'
