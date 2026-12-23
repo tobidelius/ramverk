@@ -1,5 +1,6 @@
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import type Application from '../application.js'
+import { isFresh } from './cache.js'
 import Cookies from './cookies.js'
 import Request from './request.js'
 import Response from './response.js'
@@ -138,5 +139,22 @@ export default class Context<P extends Params = Params> extends Store<State, 'st
     this.cookies = new Cookies(this.request, this.response, () =>
       [app.get('http.cookies.secret')].flat(),
     )
+  }
+
+  /**
+   * Whether the client already has the current version of the response, so there is no need to
+   * create the body. Set `etag` or `last-modified` first.
+   *
+   * Return when it is true, and the app sends an empty 304 response. Always false for other
+   * methods than GET and HEAD.
+   *
+   * ```ts
+   * ctx.response.set('etag', `"${post.id}-${post.version}"`)
+   * if (ctx.fresh) return
+   * ctx.response.body = await render(post)
+   * ```
+   */
+  get fresh(): boolean {
+    return isFresh(this.request, this.response)
   }
 }

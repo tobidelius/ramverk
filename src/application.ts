@@ -9,10 +9,10 @@ import { inspect } from 'node:util'
 import compose, { type Middleware } from './compose.js'
 import type { Configuration } from './configuration.js'
 import parseBody from './http/body.js'
+import { createEtag } from './http/cache.js'
 import Context from './http/context.js'
 import HttpError from './http/error.js'
 import { isValidHost } from './http/request.js'
-import type Response from './http/response.js'
 import type { Params, RouteParams } from './router/match.js'
 import Routes from './router/routes.js'
 import Store from './store.js'
@@ -103,6 +103,7 @@ export default class Application extends Store<Configuration, 'config'> {
       exposeErrors: env === 'development' || env === 'test',
       'http.tldLength': 1,
       'http.trustProxy': false,
+      'http.etag': true,
       'http.urlencoded.maxSize': 4 * 1024 * 1024,
       'http.urlencoded.maxParams': 4096,
       'http.urlencoded.maxDepth': 32,
@@ -351,11 +352,11 @@ export default class Application extends Store<Configuration, 'config'> {
         },
       })
       await run(ctx, () => this.#route(ctx))
-      await this.#send(ctx.response)
+      await this.#send(ctx)
     } catch (error) {
       this.report(error, ctx)
       try {
-        await this.#sendError(ctx.response, error)
+        await this.#sendError(ctx, error)
       } catch (sendError) {
         // The error response failed too, for example because of an invalid header.
         this.report(sendError, ctx)
@@ -384,15 +385,25 @@ export default class Application extends Store<Configuration, 'config'> {
   }
 
   /**
-   * Send the status, headers and body of a response.
+   * Send the status, headers and body of a response, or a 304 if the client already has it.
    *
    * Does nothing if the headers have already been sent, since a middleware then has taken over
    * the raw response, or if the client has disconnected.
    *
    * Rejects when the body is a stream that fails, unless it is because the client disconnected.
    */
-  async #send({ raw, body, status }: Response): Promise<void> {
+  async #send(ctx: Context): Promise<void> {
+    const { raw, body } = ctx.response
     if (raw.headersSent || raw.destroyed) return
+
+    this.#setCacheHeaders(ctx)
+    if (ctx.fresh) {
+      ctx.response.status = 304
+      // These describe the body that is left out.
+      raw.removeHeader('content-type')
+      raw.removeHeader('content-length')
+    }
+    const { status } = ctx.response
 
     // These never have a body. Any `content-length` is left alone, since it can describe the
     // body that a 304 or HEAD response leaves out.
@@ -417,12 +428,30 @@ export default class Application extends Store<Configuration, 'config'> {
   }
 
   /**
+   * Set the `cache-control` and `etag` headers, unless middleware already has.
+   */
+  #setCacheHeaders({ request, response }: Context): void {
+    if (!response.has('cache-control') && !response.has('expires')) {
+      // Without this, a shared cache could store a page for one user and send it to others.
+      response.set('cache-control', 'private, no-cache')
+    }
+
+    const { body } = response
+    if (!this.get('http.etag') || body === null || body instanceof Readable) return
+    if (request.method !== 'GET' && request.method !== 'HEAD') return
+    if (response.status !== 200 || response.has('etag')) return
+    if (/\bno-store\b/i.test(String(response.get('cache-control')))) return
+    response.set('etag', createEtag(body))
+  }
+
+  /**
    * Send an error in place of the response that was being prepared, as plain text.
    *
    * Headers set so far are removed, since they describe the original response. If some of it has
    * already been sent, the connection is closed instead, so the client can tell it is incomplete.
    */
-  async #sendError(response: Response, error: unknown): Promise<void> {
+  async #sendError(ctx: Context, error: unknown): Promise<void> {
+    const { response } = ctx
     const { raw } = response
     if (raw.headersSent) {
       if (!raw.writableEnded) raw.destroy()
@@ -438,7 +467,7 @@ export default class Application extends Store<Configuration, 'config'> {
 
     response.status = error instanceof HttpError ? error.status : 500
     response.body = this.#errorText(error, response.status)
-    await this.#send(response)
+    await this.#send(ctx)
   }
 
   /**

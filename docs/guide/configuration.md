@@ -80,6 +80,7 @@ If a hook fails, `app.listener()` rejects and the app doesn't start.
 | --- | --- | --- |
 | `http.trustProxy` | `false` | Trust `x-forwarded-proto` and `x-forwarded-host`. See [Deployment](deployment.md#trust-the-proxy). |
 | `http.tldLength` | `1` | Number of parts in the top-level domain, used for `ctx.request.domain` and `subdomain`. Use `2` for domains such as `example.co.uk`. |
+| `http.etag` | `true` | Add an `etag` to responses. See [Caching](caching.md#automatic-etags). |
 | `http.cookies.secret` | None | Secret for signed and encrypted cookies. See [Cookies](cookies.md#set-a-secret). |
 
 ### Limits

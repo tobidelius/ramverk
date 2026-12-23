@@ -40,6 +40,15 @@ export interface Configuration {
   'http.trustProxy': boolean
 
   /**
+   * Add an `etag` to successful GET and HEAD responses with text or bytes as body, so clients
+   * that already have the same content get an empty 304 response.
+   *
+   * Defaults to true. Responses that have an `etag`, or `no-store` in `cache-control`, are left
+   * as they are.
+   */
+  'http.etag': boolean
+
+  /**
    * Secret that signs and encrypts cookies, of at least 32 characters. It has no default, and
    * is only needed for `ctx.cookies.signed` and `ctx.cookies.encrypted`.
    *
