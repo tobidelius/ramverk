@@ -1,7 +1,6 @@
 import { once } from 'node:events'
 import { createReadStream, existsSync } from 'node:fs'
 import { createServer, request, type IncomingMessage, type Server } from 'node:http'
-import { connect as connectHttp2, createServer as createHttp2Server } from 'node:http2'
 import { connect, type AddressInfo } from 'node:net'
 import { dirname } from 'node:path'
 import { Readable } from 'node:stream'
@@ -92,26 +91,6 @@ describe('Application.listener', () => {
 
     expect(res.statusCode).toBe(400)
     expect(handler).not.toHaveBeenCalled()
-  })
-
-  it('handles HTTP/2 requests', async () => {
-    app.use((ctx) => {
-      ctx.response.body = ctx.request.url
-    })
-    // Node's types for HTTP/2 don't accept its own HTTP/1 request listeners.
-    const listener = (await app.listener()) as unknown as Parameters<typeof createHttp2Server>[1]
-    const http2 = createHttp2Server({}, listener).listen(0, '127.0.0.1')
-    await once(http2, 'listening')
-    const host = `127.0.0.1:${(http2.address() as AddressInfo).port}`
-    const client = connectHttp2(`http://${host}`)
-
-    try {
-      const body = Buffer.concat(await client.request({ ':path': '/a?b' }).toArray())
-      expect(body.toString()).toBe(`http://${host}/a?b`)
-    } finally {
-      client.destroy()
-      http2.close()
-    }
   })
 
   it('creates a context for each request', async () => {

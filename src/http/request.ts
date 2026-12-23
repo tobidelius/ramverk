@@ -165,8 +165,6 @@ export default class Request {
       this.#forwarded('x-forwarded-host') ??
       // The host of an absolute target takes precedence over the header.
       ORIGIN.exec(this.#target)?.[1] ??
-      // HTTP/2 has this in place of the host header.
-      this.get(':authority') ??
       this.get('host') ??
       ''
     ).toLowerCase()

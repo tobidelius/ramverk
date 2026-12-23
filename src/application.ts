@@ -234,8 +234,10 @@ export default class Application extends Store<Configuration, 'config'> {
 
   /**
    * Boot the application and create a function that handles requests with it, for use with
-   * Node's HTTP, HTTPS or any other compatible server. Creating and starting the server is up
-   * to you.
+   * Node's HTTP or HTTPS server. Creating and starting the server is up to you.
+   *
+   * Node's HTTP/2 server is not supported. To serve clients over HTTP/2, put a proxy in front
+   * that handles it and forwards requests over HTTP/1.1.
    *
    * ```ts
    * import { createServer } from 'node:http'
