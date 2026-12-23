@@ -1,0 +1,112 @@
+import type { IncomingMessage, ServerResponse } from 'node:http'
+import type Application from '../application.js'
+import Request from './request.js'
+import Response from './response.js'
+import Store, { createKey, type StoreKey } from '../store.js'
+
+/**
+ * State shared by middleware while handling a request, read and written with `ctx.get()` and
+ * `ctx.set()`.
+ *
+ * Packages and applications add their own keys through module augmentation.
+ *
+ * ```ts
+ * declare module 'ramverk' {
+ *   interface State {
+ *     user: User
+ *   }
+ * }
+ *
+ * ctx.set('user', await authenticate(ctx.request))
+ * ctx.get('user') // User
+ * ```
+ *
+ * @see state for typed keys that do not need augmentation.
+ */
+// biome-ignore lint/suspicious/noEmptyInterface: filled by declaration merging in apps.
+export interface State {}
+
+/**
+ * Typed key for request state, read and written with `ctx.get()` and `ctx.set()`.
+ *
+ * @see state to create one.
+ */
+export type StateKey<T> = StoreKey<T, 'state'>
+
+/**
+ * Create a typed key for request state.
+ *
+ * Use it instead of augmenting `State` when the key should stay private to a module or
+ * package. Give `init` to make the key always readable: it is called once per request, the
+ * first time the key is read before being set, so every request gets its own value. Without
+ * it, reading the key before it has been set throws.
+ *
+ * ```ts
+ * export const user = state<User>('user')
+ * export const flash = state('flash', () => [] as string[])
+ *
+ * ctx.set(user, await authenticate(ctx.request))
+ * ctx.get(flash).push('Saved') // a new array for each request
+ * ```
+ */
+export function state<T>(name: string, init?: () => T): StateKey<T> {
+  return createKey(name, init)
+}
+
+/**
+ * Everything about the request being handled, passed to every middleware.
+ *
+ * Holds the app, the request, the response and request state. State is read and written on
+ * the context itself with `get()`, `set()` and `has()`, and lives as long as the request.
+ *
+ * ```ts
+ * app.use(async (ctx, next) => {
+ *   ctx.set(startedAt, performance.now())
+ *   await next()
+ *   ctx.response.set('x-path', ctx.request.pathname)
+ * })
+ * ```
+ *
+ * `P` types {@link Context.params}. Routes set it from their pattern, so handlers rarely name
+ * it themselves.
+ */
+export default class Context extends Store<State, 'state'> {
+  /**
+   * Application that handles the request, for its config and other app-wide services.
+   *
+   * ```ts
+   * const pageSize = ctx.app.get(pageSizeKey)
+   * ```
+   */
+  readonly app: Application
+
+  /**
+   * Incoming request, interpreted with the app's `http.*` config.
+   */
+  readonly request: Request
+
+  /**
+   * Outgoing response.
+   */
+  readonly response: Response
+
+  /**
+   * Create the context for a request that `app` handles.
+   *
+   * @internal
+   */
+  constructor(app: Application, req: IncomingMessage, res: ServerResponse) {
+    super()
+    this.app = app
+    this.request = new Request(req, {
+      tldLength: app.get('http.tldLength'),
+      trustProxy: app.get('http.trustProxy'),
+      urlencoded: {
+        maxSize: app.get('http.urlencoded.maxSize'),
+        maxParams: app.get('http.urlencoded.maxParams'),
+        maxDepth: app.get('http.urlencoded.maxDepth'),
+      },
+    })
+    this.response = new Response(res)
+  }
+}

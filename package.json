@@ -1,0 +1,49 @@
+{
+  "name": "ramverk",
+  "version": "0.1.0",
+  "description": "A backend web application framework for TypeScript.",
+  "type": "module",
+  "main": "dist/index.js",
+  "types": "dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist"
+  ],
+  "engines": {
+    "node": ">=26"
+  },
+  "scripts": {
+    "test": "vitest --run",
+    "test:watch": "vitest --watch",
+    "test:coverage": "vitest --coverage --watch=false",
+    "typecheck": "tsc -p tsconfig.json",
+    "lint": "npx biome check",
+    "build": "npx tsc -p tsconfig.build.json"
+  },
+  "author": "Tobias Sandelius @tobidelius",
+  "license": "MIT",
+  "keywords": [
+    "typescript",
+    "framework",
+    "web",
+    "backend",
+    "server"
+  ],
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/tobidelius/typescript-node-skeleton.git"
+  },
+  "devDependencies": {
+    "@biomejs/biome": "^2.6.12",
+    "@tsconfig/node26": "^26.0.2",
+    "@types/node": "^26.6.12",
+    "@vitest/coverage-v8": "^5.1.2",
+    "typescript": "^7.1.2",
+    "vitest": "^5.1.2"
+  }
+}

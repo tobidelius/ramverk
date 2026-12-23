@@ -1,0 +1,349 @@
+import {
+  STATUS_CODES,
+  type IncomingMessage,
+  type RequestListener,
+  type ServerResponse,
+} from 'node:http'
+import { Readable } from 'node:stream'
+import { inspect } from 'node:util'
+import compose, { type Middleware } from './compose.js'
+import type { Configuration } from './configuration.js'
+import Context from './http/context.js'
+import HttpError from './http/error.js'
+import type Response from './http/response.js'
+import Store from './store.js'
+
+/**
+ * Functions that can be added with `app.on()`, by event. Return values are ignored.
+ */
+export interface ApplicationHooks {
+  /**
+   * Runs once, when the application boots, before any request is handled.
+   */
+  boot: (app: Application) => unknown
+
+  /**
+   * Runs for every error thrown while handling a request, client errors (4xx) included, and
+   * for errors passed to `app.report()`. There is no context for errors outside a request.
+   */
+  error: (error: unknown, ctx?: Context) => unknown
+}
+
+/**
+ * Root of a ramverk application.
+ *
+ * Holds the environment the application runs in, its middleware and its configuration.
+ * Configuration is read and written on the app itself with `get()`, `set()` and `has()`.
+ * Configuration and middleware can't be changed once the application has booted.
+ *
+ * ```ts
+ * const app = new Application()
+ * app.set('http.trustProxy', true)
+ * app.get('exposeErrors')
+ *
+ * createServer(await app.listener()).listen(3000)
+ * ```
+ */
+export default class Application extends Store<Configuration, 'config'> {
+  /**
+   * Environment the application runs in, read from `NODE_ENV`.
+   *
+   * Defaults to `'development'` when `NODE_ENV` is not set.
+   */
+  readonly env: string
+
+  /**
+   * Middleware in the order it was added, run for every request.
+   */
+  readonly #middleware: Middleware[] = []
+
+  /**
+   * Hooks in the order they were added, by event.
+   */
+  readonly #hooks: { [E in keyof ApplicationHooks]: ApplicationHooks[E][] } = {
+    boot: [],
+    error: [],
+  }
+
+  /**
+   * Create an application for the current environment, with default configuration.
+   *
+   * `exposeErrors` is enabled in the `development` and `test` environments.
+   */
+  constructor() {
+    const env = process.env.NODE_ENV ?? 'development'
+    super({
+      exposeErrors: env === 'development' || env === 'test',
+      'http.tldLength': 1,
+      'http.trustProxy': false,
+      'http.urlencoded.maxSize': 4 * 1024 * 1024,
+      'http.urlencoded.maxParams': 4096,
+      'http.urlencoded.maxDepth': 32,
+      'http.body.maxSize': 1024 * 1024,
+      'http.body.maxFileSize': 100 * 1024 * 1024,
+      'http.body.maxFiles': 20,
+    })
+    this.env = env
+  }
+
+  /**
+   * Add middleware to run for every request, after the middleware added before it.
+   *
+   * ```ts
+   * app.use(async (ctx, next) => {
+   *   console.time('request')
+   *   await next()
+   *   console.timeEnd('request')
+   * })
+   * ```
+   *
+   * @throws {TypeError} When a middleware is not a function.
+   * @throws {Error} When the application is locked, which it is after boot. `boot` hooks can
+   * still add middleware.
+   */
+  use(...middleware: Middleware[]): this {
+    if (this.locked) {
+      throw new Error("Middleware can't be added once the application is locked")
+    }
+    for (const handler of middleware) {
+      if (typeof handler !== 'function') {
+        throw new TypeError(`Middleware must be a function, got ${typeof handler}`)
+      }
+    }
+    this.#middleware.push(...middleware)
+    return this
+  }
+
+  /**
+   * Add a hook for an event, after the hooks added before it.
+   *
+   * `boot` hooks prepare the application, such as by connecting to a database. They run one at
+   * a time and may be async. If one fails, the rest are skipped and `boot()` rejects.
+   *
+   * `error` hooks are for reporting. They can't change the response, and it doesn't wait for
+   * them. Without any, errors other than client errors (4xx) are written to `console.error`.
+   *
+   * ```ts
+   * app.on('boot', async (app) => {
+   *   app.set(database, await connect(app.get(databaseUrl)))
+   * })
+   * app.on('error', (error, ctx) => {
+   *   logger.error({ error, path: ctx?.request.pathname })
+   * })
+   * ```
+   *
+   * @throws {TypeError} When the event is unknown or the hook is not a function.
+   * @throws {Error} When adding a `boot` hook after boot has started, since it would never run.
+   */
+  on<E extends keyof ApplicationHooks>(event: E, hook: ApplicationHooks[E]): this {
+    if (!Object.hasOwn(this.#hooks, event)) throw new TypeError(`Unknown event "${event}"`)
+    if (typeof hook !== 'function') {
+      throw new TypeError(`Hook must be a function, got ${typeof hook}`)
+    }
+    if (event === 'boot' && this.#booted) {
+      throw new Error('Boot hooks must be added before the application boots')
+    }
+    this.#hooks[event].push(hook)
+    return this
+  }
+
+  /**
+   * Pass an error to the `error` hooks. Without any, errors other than client errors (4xx) are
+   * written to `console.error`.
+   *
+   * Errors that middleware doesn't catch are reported for you. Use this for errors you catch
+   * yourself, and for errors outside a request, such as in a scheduled job.
+   *
+   * ```ts
+   * app.use(async (ctx, next) => {
+   *   try {
+   *     await next()
+   *   } catch (error) {
+   *     ctx.app.report(error, ctx)
+   *     ctx.response.status = 500
+   *     ctx.response.body = renderErrorPage(error)
+   *   }
+   * })
+   * ```
+   *
+   * It never throws and doesn't wait for the hooks. Errors in the hooks themselves are written
+   * to `console.error`.
+   */
+  report(error: unknown, ctx?: Context): void {
+    if (this.#hooks.error.length === 0) {
+      if (!(error instanceof HttpError) || error.status >= 500) console.error(error)
+      return
+    }
+
+    for (const hook of this.#hooks.error) {
+      // Being async turns synchronous errors into rejections.
+      const call = async () => hook(error, ctx)
+      call().catch((hookError) => console.error(hookError))
+    }
+  }
+
+  /**
+   * Run the `boot` hooks, then lock configuration and middleware against changes.
+   *
+   * Hooks run only once: later calls return the result of the first. `listener()` boots the
+   * application for you, so call this only to boot without handling requests, such as in a
+   * script or a worker.
+   *
+   * Rejects with the error of the first hook that fails.
+   */
+  boot(): Promise<void> {
+    this.#booted ??= (async () => {
+      for (const hook of this.#hooks.boot) await hook(this)
+      this.lock()
+    })()
+    return this.#booted
+  }
+  #booted?: Promise<void>
+
+  /**
+   * Boot the application and create a function that handles requests with it, for use with
+   * Node's HTTP, HTTPS or any other compatible server. Creating and starting the server is up
+   * to you.
+   *
+   * ```ts
+   * import { createServer } from 'node:http'
+   *
+   * createServer(await app.listener()).listen(3000)
+   * ```
+   *
+   * The response is sent once all middleware has run. An error thrown by middleware is passed
+   * to the `error` hooks and becomes an error response, see `HttpError`. To send your own error
+   * responses, catch errors in the first middleware and pass them to `report()`.
+   *
+   * Rejects when a `boot` hook fails.
+   */
+  async listener(): Promise<RequestListener> {
+    await this.boot()
+    const run = compose(this.#middleware)
+    return (req, res) => {
+      void this.#handle(run, req, res)
+    }
+  }
+
+  /**
+   * Handle a single request. Never rejects, since nothing would catch it.
+   */
+  async #handle(
+    run: ReturnType<typeof compose>,
+    req: IncomingMessage,
+    res: ServerResponse,
+  ): Promise<void> {
+    const ctx = new Context(this, req, res)
+    try {
+      await run(ctx)
+      await this.#send(ctx.response)
+    } catch (error) {
+      this.report(error, ctx)
+      try {
+        await this.#sendError(ctx.response, error)
+      } catch (sendError) {
+        // The error response failed too, for example because of an invalid header.
+        this.report(sendError, ctx)
+        res.destroy()
+      }
+    }
+  }
+
+  /**
+   * Send the status, headers and body of a response.
+   *
+   * Does nothing if the headers have already been sent, since a middleware then has taken over
+   * the raw response, or if the client has disconnected.
+   *
+   * Rejects when the body is a stream that fails, unless it is because the client disconnected.
+   */
+  async #send({ raw, body, status }: Response): Promise<void> {
+    if (raw.headersSent || raw.destroyed) return
+
+    // These never have a body. Any `content-length` is left alone, since it can describe the
+    // body that a 304 or HEAD response leaves out.
+    const bodyless = status === 204 || status === 304
+    const head = raw.req.method === 'HEAD'
+
+    if (body instanceof Readable) {
+      if (!bodyless && !head) await this.#writeStream(raw, body)
+      if (!raw.destroyed) raw.end()
+      return
+    }
+
+    if (!bodyless && !(head && body === null)) {
+      raw.setHeader('content-length', body === null ? 0 : Buffer.byteLength(body))
+    }
+    raw.end(body)
+  }
+
+  /**
+   * Send an error in place of the response that was being prepared, as plain text.
+   *
+   * Headers set so far are removed, since they describe the original response. If some of it has
+   * already been sent, the connection is closed instead, so the client can tell it is incomplete.
+   */
+  async #sendError(response: Response, error: unknown): Promise<void> {
+    const { raw } = response
+    if (raw.headersSent) {
+      if (!raw.writableEnded) raw.destroy()
+      return
+    }
+
+    for (const name of raw.getHeaderNames()) raw.removeHeader(name)
+    response.set('content-type', 'text/plain; charset=utf-8')
+
+    if (error instanceof HttpError) {
+      for (const [name, value] of Object.entries(error.headers)) response.set(name, value)
+    }
+
+    response.status = error instanceof HttpError ? error.status : 500
+    response.body = this.#errorText(error, response.status)
+    await this.#send(response)
+  }
+
+  /**
+   * Text to show the client for an error.
+   */
+  #errorText(error: unknown, status: number): string {
+    if (this.get('exposeErrors')) {
+      return error instanceof Error ? (error.stack ?? String(error)) : inspect(error)
+    }
+    if (error instanceof HttpError && error.expose) return error.message
+    return STATUS_CODES[status] ?? 'Error'
+  }
+
+  /**
+   * Write a stream to the response, without ending it.
+   *
+   * Unlike `pipe()`, this turns every failure into a rejection, including chunks of the wrong
+   * type. Headers are sent with the first chunk, so a stream that fails before that, such as for
+   * a missing file, can still become an error response.
+   */
+  async #writeStream(raw: ServerResponse, stream: Readable): Promise<void> {
+    try {
+      for await (const chunk of stream) {
+        if (raw.destroyed) return
+        if (!raw.write(chunk)) await this.#drained(raw)
+      }
+    } catch (error) {
+      // The stream is destroyed when the client disconnects, which is not a failure.
+      if (!raw.destroyed) throw error
+    }
+  }
+
+  /**
+   * Wait until more can be written, or until the response closes.
+   */
+  #drained(raw: ServerResponse): Promise<void> {
+    return new Promise((resolve) => {
+      const done = () => {
+        raw.off('drain', done)
+        raw.off('close', done)
+        resolve()
+      }
+      raw.on('drain', done)
+      raw.on('close', done)
+    })
+  }
+}
