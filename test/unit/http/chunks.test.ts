@@ -1,4 +1,4 @@
-import Bytes from '../../../src/http/bytes.js'
+import { Bytes } from '../../../src/http/chunks.js'
 
 describe('Bytes', () => {
   it('collects chunks of any size', () => {

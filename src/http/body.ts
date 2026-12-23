@@ -1,6 +1,5 @@
 import type { IncomingMessage } from 'node:http'
-import Bytes from './bytes.js'
-import readChunks from './chunks.js'
+import { Bytes, readChunks } from './chunks.js'
 import HttpError from './error.js'
 import parseMultipart, { type MultipartOptions, type UploadedFile } from './multipart.js'
 import type Request from './request.js'
