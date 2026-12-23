@@ -8,6 +8,8 @@ Ramverk is in early development, so expect both the API and these pages to chang
 
 - [Configuration](guide/configuration.md): change settings, add your own, and see every default.
 - [Routing](guide/routing.md): match methods and paths, and group routes.
+- [Request bodies](guide/bodies.md): read forms and JSON.
+- [File uploads](guide/uploads.md): receive files and keep them.
 - [Cookies](guide/cookies.md): plain, signed and encrypted cookies.
 - [Deployment](guide/deployment.md): run behind a proxy, in production.
 

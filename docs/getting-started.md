@@ -88,6 +88,8 @@ app.use((ctx) => {
 
 Objects are not converted to JSON for you, so use `JSON.stringify()` and set `content-type`.
 
+See [Request bodies](guide/bodies.md) and [File uploads](guide/uploads.md) for more.
+
 ## Respond with an error
 
 Throw an `HttpError` to stop and send an error response:
@@ -108,6 +110,8 @@ Any other error becomes a 500 response. In development, the response includes th
 ## Next steps
 
 - [Routing](guide/routing.md)
+- [Request bodies](guide/bodies.md)
+- [File uploads](guide/uploads.md)
 - [Configuration](guide/configuration.md)
 - [Cookies](guide/cookies.md)
 - [Deployment](guide/deployment.md)
