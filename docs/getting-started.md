@@ -55,7 +55,7 @@ app.use(async (ctx, next) => {
 
 Code before `await next()` runs on the way in, and code after it on the way out. The response isn't sent until all middleware has finished, so headers can still be set after `next()`.
 
-Middleware that doesn't call `next()` stops there, and the rest never runs.
+Middleware that doesn't call `next()` stops there, and the rest never runs. If every middleware calls `next()` and nothing handles the request, the response is a 404.
 
 ## Add routes
 

@@ -133,7 +133,7 @@ It doesn't stop your code, so `return` afterwards if there is more to skip.
 
 ## Paths and methods without a route
 
-Once an app has routes, a path that matches none of them gives a 404 error. If the path exists but not for the method, it gives a 405 error with an `allow` header.
+A request that passes all middleware without matching a route gives a 404 error. If the path exists but not for the method, it gives a 405 error with an `allow` header.
 
 Both are thrown as `HttpError`, so you can show your own page from middleware:
 

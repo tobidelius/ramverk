@@ -21,17 +21,7 @@ app.use(serveStatic(new URL('../public', import.meta.url)))
 
 ## Files that don't exist
 
-If there is no such file, the request goes on to the next middleware, and then to your [routes](routing.md). An app without any routes answers with an empty 200 response, so add routes to get a 404 for missing files. This is enough:
-
-```ts
-import { Application, Routes } from 'ramverk'
-import { serveStatic } from 'ramverk/middleware/serve-static'
-
-const app = new Application()
-
-app.use(serveStatic('public'))
-app.map('/', new Routes())
-```
+If there is no such file, the request goes on to the next middleware, and then to your [routes](routing.md). If nothing else handles it, the response is a 404.
 
 ## Who can see the files
 

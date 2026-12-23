@@ -80,9 +80,9 @@ export default class Application extends Store<Configuration, 'config'> {
   readonly #middleware: Middleware[] = []
 
   /**
-   * Routes added with `map()`. Undefined without any, since the app then has no paths to refuse.
+   * Routes added with `map()`.
    */
-  #routes?: Routes
+  readonly #routes = new Routes()
 
   /**
    * Hooks in the order they were added, by event.
@@ -148,7 +148,7 @@ export default class Application extends Store<Configuration, 'config'> {
    *
    * Routes run after all middleware added with `use()`, also middleware added later, and only if
    * every middleware calls `next()`. A path without a route becomes a 404 error, and one without
-   * a route for the method a 405 error. Without any call to `map()`, there are no such errors.
+   * a route for the method a 405 error.
    *
    * ```ts
    * app.map('/', (routes) => {
@@ -170,7 +170,6 @@ export default class Application extends Store<Configuration, 'config'> {
     routes: Routes<Params> | ((routes: Routes<RouteParams<Prefix>>) => void),
   ): this {
     if (this.locked) throw new Error("Routes can't be added once the application is locked")
-    this.#routes ??= new Routes()
     this.#routes.map(prefix, routes as Routes<Params>)
     return this
   }
@@ -258,7 +257,7 @@ export default class Application extends Store<Configuration, 'config'> {
       for (const hook of this.#hooks.boot) await hook(this)
       this.#checkLimits()
       this.#checkSecret()
-      this.#routes?.lock()
+      this.#routes.lock()
       this.lock()
     })()
     return this.#booted
@@ -309,6 +308,9 @@ export default class Application extends Store<Configuration, 'config'> {
    *
    * Urlencoded, multipart and JSON bodies are parsed before any middleware runs. If that
    * fails, or the host is invalid, no middleware runs, and the error is handled like one thrown by middleware.
+   *
+   * A request that passes all middleware without matching a route becomes a 404 error, so
+   * middleware that handles a request must not call `next()`.
    *
    * The response is sent once all middleware has run. An error thrown by middleware is passed
    * to the `error` hooks and becomes an error response, see `HttpError`. To send your own error
@@ -366,14 +368,12 @@ export default class Application extends Store<Configuration, 'config'> {
   }
 
   /**
-   * Run the route for a request, if the app has any routes.
+   * Run the route for a request that has passed all middleware.
    *
    * @throws {HttpError} With status 404 if no route has the path, and 405 if none of those that
    * do has the method.
    */
   async #route(ctx: Context): Promise<void> {
-    if (!this.#routes) return
-
     const match = this.#routes.find(ctx.request.method, ctx.request.pathname)
     if (!match) throw new HttpError(404)
     if (!match.handler) {

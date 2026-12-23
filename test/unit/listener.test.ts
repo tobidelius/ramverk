@@ -104,12 +104,23 @@ describe('Application.listener', () => {
     expect(seen.size).toBe(2)
   })
 
-  it('sends an empty 200 without middleware', async () => {
+  it('sends an empty 200 when middleware handles the request without a body', async () => {
+    app.use(() => {})
+
     const response = await fetch(origin)
 
     expect(response.status).toBe(200)
     expect(response.headers.get('content-length')).toBe('0')
     expect(await response.text()).toBe('')
+  })
+
+  it('sends a 404 when nothing handles the request', async () => {
+    app.use((_ctx, next) => next())
+
+    const response = await fetch(origin)
+
+    expect(response.status).toBe(404)
+    expect(await response.text()).toContain('Not Found')
   })
 
   it('sends bytes', async () => {
@@ -195,7 +206,7 @@ describe('Application.listener', () => {
     })
 
     it('gives a 413 for a large body of unknown length, and keeps the connection', async () => {
-      app.set('http.body.maxSize', 100_000)
+      app.set('http.body.maxSize', 100_000).use(() => {})
       // A raw socket, since Node's client gives up the connection when answered early.
       const socket = connect((server.address() as AddressInfo).port, '127.0.0.1')
       let received = ''
@@ -250,7 +261,7 @@ describe('Application.listener', () => {
       })
 
       it('keeps the connection after refusing a file', async () => {
-        app.set('http.body.maxFileSize', 10)
+        app.set('http.body.maxFileSize', 10).use(() => {})
         const socket = connect((server.address() as AddressInfo).port, '127.0.0.1')
         let received = ''
         socket.on('data', (data) => {
