@@ -203,6 +203,13 @@ describe('an app with the built package', () => {
       },
     )
 
+    it('does not reveal to visitors which pages exist', async () => {
+      const path = '/posts/1/missing'
+
+      expect((await new Browser().send(path)).status).toBe(302)
+      expect((await (await login('Ada')).send(path)).status).toBe(404)
+    })
+
     it('lists the allowed methods', async () => {
       const response = await new Browser().send('/crash', { method: 'DELETE' })
 

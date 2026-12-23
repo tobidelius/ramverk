@@ -36,6 +36,29 @@ const LIMITS = [
 const MIN_SECRET_LENGTH = 32
 
 /**
+ * Headers that belong to the response an error replaces: they describe its body, how to cache it,
+ * or what it did. Others, such as for CORS and security, are for error responses too.
+ */
+const REPLACED_HEADERS = [
+  'accept-ranges',
+  'cache-control',
+  'content-digest',
+  'content-disposition',
+  'content-encoding',
+  'content-language',
+  'content-length',
+  'content-location',
+  'content-range',
+  'content-type',
+  'etag',
+  'expires',
+  'last-modified',
+  'location',
+  'set-cookie',
+  'transfer-encoding',
+]
+
+/**
  * Functions that can be added with `app.on()`, by event. Return values are ignored.
  */
 export interface ApplicationHooks {
@@ -374,14 +397,9 @@ export default class Application extends Store<Configuration, 'config'> {
    * do has the method.
    */
   async #route(ctx: Context): Promise<void> {
-    const match = this.#routes.find(ctx.request.method, ctx.request.pathname)
-    if (!match) throw new HttpError(404)
-    if (!match.handler) {
-      throw new HttpError(405, undefined, { headers: { allow: match.methods.join(', ') } })
-    }
-
-    ctx.params = match.params
-    await match.handler(ctx)
+    const { handler, params } = this.#routes.resolve(ctx.request.method, ctx.request.pathname)
+    ctx.params = params
+    await handler(ctx)
   }
 
   /**
@@ -447,7 +465,7 @@ export default class Application extends Store<Configuration, 'config'> {
   /**
    * Send an error in place of the response that was being prepared, as plain text.
    *
-   * Headers set so far are removed, since they describe the original response. If some of it has
+   * Headers that describe the original response are removed, and others are kept. If some of it has
    * already been sent, the connection is closed instead, so the client can tell it is incomplete.
    */
   async #sendError(ctx: Context, error: unknown): Promise<void> {
@@ -458,7 +476,7 @@ export default class Application extends Store<Configuration, 'config'> {
       return
     }
 
-    for (const name of raw.getHeaderNames()) raw.removeHeader(name)
+    for (const name of REPLACED_HEADERS) raw.removeHeader(name)
     response.set('content-type', 'text/plain; charset=utf-8')
 
     if (error instanceof HttpError) {

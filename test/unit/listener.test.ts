@@ -436,6 +436,36 @@ describe('Application.listener', () => {
       expect(await response.text()).toBe('Not Found')
     })
 
+    it('keeps headers that are not about the original response', async () => {
+      const kept = {
+        'access-control-allow-origin': '*',
+        'content-security-policy': "default-src 'self'",
+        vary: 'origin',
+        'x-request-id': '1',
+      }
+      const removed = {
+        'cache-control': 'public',
+        'content-disposition': 'attachment',
+        etag: '"a"',
+        location: '/a',
+        'set-cookie': 'a=1',
+      }
+      app.use((ctx) => {
+        for (const [name, value] of Object.entries({ ...kept, ...removed })) {
+          ctx.response.set(name, value)
+        }
+        throw new HttpError(422, undefined, { headers: { 'x-request-id': '2' } })
+      })
+
+      const headers = Object.fromEntries((await fetch(origin)).headers)
+
+      expect(headers).toMatchObject({ ...kept, 'x-request-id': '2' })
+      expect(headers['cache-control']).toBe('private, no-cache')
+      for (const name of ['content-disposition', 'etag', 'location', 'set-cookie']) {
+        expect(headers).not.toHaveProperty(name)
+      }
+    })
+
     it('sends a 500 for an invalid status', async () => {
       app.use(respondWith('hello', 1000))
 

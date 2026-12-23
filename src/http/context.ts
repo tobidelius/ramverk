@@ -132,8 +132,9 @@ export default class Context<P extends Params = Params> extends Store<State, 'st
   readonly cookies: Cookies
 
   /**
-   * Decoded values of the parameters in the matched route, by name. Empty until a route has
-   * matched, which is after all middleware added with `app.use()`.
+   * Decoded values of the parameters in the matched route, by name. Without a match, it only has
+   * those in the prefix of the group that handles the request. Empty in middleware added with
+   * `app.use()`, until `next()` has been called.
    *
    * They come from the client and can contain anything, `/` and `..` included, so don't use them
    * as file paths unchecked.

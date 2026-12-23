@@ -123,6 +123,34 @@ describe('Application.map', () => {
     expect(await (await send('/missing')).text()).toBe('my own page')
   })
 
+  it('supports CORS in a group, also for preflights and errors', async () => {
+    app.map('/api', (api) => {
+      api.use(async (ctx, next) => {
+        ctx.response.set('access-control-allow-origin', '*')
+        if (ctx.request.method === 'OPTIONS') {
+          ctx.response.status = 204
+          return
+        }
+        await next()
+      })
+      api.put('/items', () => {
+        throw new HttpError(422)
+      })
+    })
+
+    for (const [method, path, status] of [
+      ['OPTIONS', '/api/items', 204],
+      ['PUT', '/api/items', 422],
+      ['POST', '/api/items', 405],
+      ['GET', '/api/missing', 404],
+    ] as const) {
+      const response = await send(path, { method })
+      expect(response.status).toBe(status)
+      expect(response.headers.get('access-control-allow-origin')).toBe('*')
+    }
+    expect((await send('/other')).headers.has('access-control-allow-origin')).toBe(false)
+  })
+
   it('answers HEAD without the body of the GET route', async () => {
     app.map(
       '/',

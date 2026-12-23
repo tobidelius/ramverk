@@ -63,4 +63,4 @@ ctx.response.set('cache-control', 'no-store')
 
 You can't take back a response that a browser may use without asking, so start with a short `max-age`.
 
-Error responses always get the default, since headers set before the error are removed.
+Error responses always get the default, since caching headers set before the error are removed.

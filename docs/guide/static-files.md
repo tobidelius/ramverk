@@ -27,7 +27,13 @@ If there is no such file, the request goes on to the next middleware, and then t
 
 Middleware runs in the order you add it. Files are public if you add `serveStatic()` before the middleware that checks if the user is logged in, and protected if you add it after.
 
-Add it with `app.use()`. In a group of routes, middleware only runs when a route matches.
+You can also add it to a group, to use the middleware of that group. The `prefix` is still the full path:
+
+```ts
+app.map('/admin', (admin) => {
+  admin.use(requireLogin, serveStatic('admin-files', { prefix: '/admin/files' }))
+})
+```
 
 These are never served:
 

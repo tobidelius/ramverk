@@ -1,8 +1,9 @@
 import type { Middleware, Next } from '../compose.js'
 import type Context from '../http/context.js'
+import HttpError from '../http/error.js'
 import { combine, type Handler, type Handlers } from './handler.js'
 import type { JoinParams, Match, Params } from './match.js'
-import Node from './node.js'
+import Node, { type Closest } from './node.js'
 import { decode, parse, type Segment, split } from './path.js'
 
 /**
@@ -50,12 +51,15 @@ export default class Routes<Inherited extends Params = Record<never, never>> {
   #root = new Node()
 
   /**
-   * Add middleware that runs for every route in this router.
+   * Add middleware that runs for every request to this router.
    *
-   * It runs only when a route matches the path and method, before that route's own middleware
-   * and endpoint. It applies to all routes, also those added before it, and to routes of
-   * routers mounted with {@link Routes.map}. Several can be passed at once, and calls can be
-   * chained.
+   * It runs before a route's own middleware and endpoint, also for routes added before it and
+   * routes of routers mounted with {@link Routes.map}. Several can be passed at once, and calls
+   * can be chained.
+   *
+   * It also runs when no route matches, if this is the router with the longest prefix that
+   * matches the path. `next()` then throws the 404 or 405 error, so middleware can answer
+   * instead, such as to CORS preflights. `ctx.params` only has the parameters of the prefix.
    *
    * ```ts
    * routes
@@ -302,6 +306,39 @@ export default class Routes<Inherited extends Params = Record<never, never>> {
     if (methods.size === 0) return null
 
     return { handler: undefined, params: Object.create(null), methods: [...methods] }
+  }
+
+  /**
+   * Get what to run for a method and path, whether or not there is a route.
+   *
+   * Without one, the handler throws an `HttpError` with status 404, or 405 if there are routes
+   * for other methods. It does so inside the middleware of the router the path belongs to.
+   *
+   * @internal
+   */
+  resolve(method: string, path: string): { handler: Handler; params: Params } {
+    const match = this.find(method, path)
+    if (match?.handler) return { handler: match.handler, params: match.params }
+
+    const fail = () => {
+      if (!match) throw new HttpError(404)
+      throw new HttpError(405, undefined, { headers: { allow: match.methods.join(', ') } })
+    }
+    const { layers, params } = this.#owner(path)
+    return { handler: layers.reduce<Handler>((inner, layer) => layer.wrap(inner), fail), params }
+  }
+
+  /**
+   * Find the router that a path without a route for the method belongs to: the one with a route
+   * for another method, or else the one with the longest prefix.
+   */
+  #owner(path: string): Pick<Closest, 'layers' | 'params'> {
+    if (!path.startsWith('/')) return { layers: [], params: Object.create(null) }
+
+    const segments = split(path).map(decode)
+    const params: Params = Object.create(null)
+    const found = this.#root.match(segments, 0, params, () => true)
+    return found ? { layers: found.layers, params } : this.#root.closest(segments, 0)
   }
 
   /**

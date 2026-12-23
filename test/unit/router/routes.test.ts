@@ -1,4 +1,5 @@
 import type { Middleware } from '../../../src/compose.js'
+import type HttpError from '../../../src/http/error.js'
 import type { Handler } from '../../../src/router/handler.js'
 import type { RouteParams } from '../../../src/router/match.js'
 import Routes from '../../../src/router/routes.js'
@@ -271,6 +272,71 @@ describe('Routes', () => {
 
       expect(() => outer.map('/', outer)).toThrow('contains this router')
       expect(() => inner.map('/outer/:id', outer)).toThrow('contains this router')
+    })
+  })
+
+  describe('resolve', () => {
+    /**
+     * Run what is resolved for a request, and get the log, the params and the error status.
+     */
+    async function resolve(routes: Routes, method: string, path: string) {
+      log = []
+      const { handler, params } = routes.resolve(method, path)
+      let status = 200
+      try {
+        await handler(createContext())
+      } catch (error) {
+        status = (error as HttpError).status
+      }
+      return { log: log.filter((name) => !name.endsWith(' out')), params: { ...params }, status }
+    }
+
+    const api = new Routes()
+      .use(layer('api'))
+      .get('/items/:item', endpoint('item'))
+      .map('/orgs/:org', new Routes().use(layer('org')).get('/repos', endpoint('repos')))
+    const routes = new Routes()
+      .use(layer('root'))
+      .get('/', endpoint('home'))
+      .map('/', new Routes().use(layer('pages')).get('/about', endpoint('about')))
+      .map('/', new Routes().use(layer('other')).get('/contact', endpoint('contact')))
+      .map('/api', api)
+      .map('/:lang', new Routes().use(layer('lang')).get('/news', endpoint('news')))
+
+    it.each([
+      ['GET', '/api/items/1', 200, ['root in', 'api in', 'item'], { item: '1' }],
+      ['OPTIONS', '/api/items/1', 405, ['root in', 'api in'], { item: '1' }],
+      ['GET', '/api/missing', 404, ['root in', 'api in'], {}],
+      ['GET', '/api', 404, ['root in', 'api in'], {}],
+      ['GET', '/api/orgs/a/missing/b', 404, ['root in', 'api in', 'org in'], { org: 'a' }],
+      ['POST', '/api/orgs/a/repos', 405, ['root in', 'api in', 'org in'], { org: 'a' }],
+      ['GET', '/api/orgs', 404, ['root in', 'api in'], {}],
+      ['GET', '/sv/missing', 404, ['root in', 'lang in'], { lang: 'sv' }],
+      ['POST', '/contact', 405, ['root in', 'other in'], {}],
+      ['POST', '/', 405, ['root in'], {}],
+      ['OPTIONS', '*', 404, [], {}],
+    ])('for %s %s gives %d', async (method, path, status, expected, params) => {
+      expect(await resolve(routes, method, path)).toEqual({ log: expected, params, status })
+    })
+
+    it('uses the first of several routers at the same prefix', async () => {
+      const both = new Routes()
+        .map('/a', new Routes().use(layer('first')))
+        .map('/a', new Routes().use(layer('second')))
+
+      expect((await resolve(both, 'GET', '/a/missing')).log).toEqual(['first in'])
+    })
+
+    it('uses the innermost value when a name is used at several levels', async () => {
+      const nested = new Routes().map('/:id', new Routes().map('/x/:id', new Routes()))
+
+      expect((await resolve(nested, 'GET', '/1/x/2/missing')).params).toEqual({ id: '2' })
+    })
+
+    it('lets middleware answer instead of the error', async () => {
+      const cors = new Routes().use(endpoint('preflight')).get('/', noop)
+
+      expect(await resolve(cors, 'OPTIONS', '/')).toMatchObject({ log: ['preflight'], status: 200 })
     })
   })
 

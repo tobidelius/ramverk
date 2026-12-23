@@ -50,7 +50,61 @@ app.map('/admin', (admin) => {
 })
 ```
 
-Middleware in a group only runs when one of its routes matches, so `/admin/missing` gives a 404 without running `requireLogin`.
+Middleware in a group runs for every path below its prefix, even if there is no such route. A visitor who isn't logged in is therefore stopped by `requireLogin` on `/admin/missing` too, and can't find out which pages exist.
+
+When no route matches, `next()` throws the [404 or 405 error](#paths-and-methods-without-a-route). `ctx.params` then only has the parameters of the prefix. Code after `await next()` is skipped, so put what should only happen for routes that exist there.
+
+If several groups match, only the one with the longest prefix runs, together with the groups it is nested in.
+
+### Require login
+
+Check the user before `next()`, and keep it in the state for the routes:
+
+```ts
+import { Application, state } from 'ramverk'
+
+const user = state<User>('user')
+
+const app = new Application()
+
+app.map('/admin', (admin) => {
+  admin.use(async (ctx, next) => {
+    const id = ctx.cookies.signed.get('user')
+    const found = id === undefined ? undefined : await findUser(id)
+    if (!found) return ctx.redirect('/login')
+
+    ctx.set(user, found)
+    await next()
+  })
+
+  admin.get('/', (ctx) => {
+    ctx.response.body = `Welcome ${ctx.get(user).name}`
+  })
+})
+```
+
+### Load something from a parameter
+
+Middleware in a group can use the parameters in its prefix. They are always there, also when no route matches:
+
+```ts
+const post = state<Post>('post')
+
+app.map('/posts/:id', (routes) => {
+  routes.use(async (ctx, next) => {
+    const found = await findPost(ctx.params.id)
+    if (!found) throw new HttpError(404, 'No such post')
+
+    ctx.set(post, found)
+    await next()
+  })
+
+  routes.get('/', showPost)
+  routes.put('/', updatePost)
+})
+```
+
+If only one route needs it, add the middleware to that route instead, as in `posts.get('/:id', loadPost, showPost)`. It then has all parameters of the route.
 
 ## Nest groups
 
@@ -163,4 +217,10 @@ app.use(async (ctx, next) => {
 })
 ```
 
-`HEAD` requests use the `GET` route, without sending the body, unless the path has its own `HEAD` route. `OPTIONS` requests are not answered for you.
+A group can have a page of its own in the same way, with `use()` on the group.
+
+`HEAD` requests use the `GET` route, without sending the body, unless the path has its own `HEAD` route. `OPTIONS` requests are not answered for you, but middleware can do it, also in a group.
+
+## Headers on errors
+
+When something throws, the error response keeps headers that were set before, such as `access-control-allow-origin` and `content-security-policy`. Those that belong to the original response are removed: cookies, `location`, and the ones about its content and caching.

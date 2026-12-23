@@ -29,6 +29,28 @@ export interface Found {
 }
 
 /**
+ * Router whose prefix matches the start of a path, and the middleware to run for it.
+ *
+ * @internal
+ */
+export interface Closest {
+  /**
+   * Number of segments that the prefix matched.
+   */
+  depth: number
+
+  /**
+   * Router roots along the way that have middleware, innermost first.
+   */
+  layers: Node[]
+
+  /**
+   * Values of the parameters in the prefix.
+   */
+  params: Params
+}
+
+/**
  * One position in the route trie.
  *
  * Every route is a path from the root, one node per segment. The node where a route ends holds
@@ -185,6 +207,48 @@ export default class Node {
       if (found) return found
     }
     return undefined
+  }
+
+  /**
+   * Find the router with the longest prefix that matches the path, starting with this one, which
+   * must be a router root. Used when no route matches.
+   *
+   * With equally long prefixes, static segments win over parameters, routers mounted in another
+   * over that one, and otherwise the one mounted first.
+   */
+  closest(segments: readonly string[], index: number): Closest {
+    const closest: Closest = this.#closestMount(segments, index) ?? {
+      depth: index,
+      layers: [],
+      params: Object.create(null),
+    }
+    if (this.middleware.length > 0) closest.layers.push(this)
+    return closest
+  }
+
+  /**
+   * Find the closest router among those mounted here or further down.
+   */
+  #closestMount(segments: readonly string[], index: number): Closest | undefined {
+    const found: (Closest | undefined)[] = []
+
+    const segment = segments[index]
+    if (segment !== undefined) {
+      const child = this.children.get(segment)
+      if (child) found.push(child.#closestMount(segments, index + 1))
+
+      if (this.param) {
+        const closest = this.param.#closestMount(segments, index + 1)
+        if (closest) closest.params[this.param.name] ??= segment
+        found.push(closest)
+      }
+    }
+    for (const root of this.mounts) found.push(root.closest(segments, index))
+
+    return found.reduce(
+      (best, next) => (next && (!best || next.depth > best.depth) ? next : best),
+      undefined,
+    )
   }
 
   /**
