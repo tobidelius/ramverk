@@ -11,6 +11,10 @@
     "resolveJsonModule": true,
     "noEmit": true,
     "noEmitOnError": true,
+    "paths": {
+      "ramverk": ["./src/index.ts"],
+      "ramverk/middleware/*": ["./src/middleware/*.ts"]
+    },
     "types": [
       "@types/node",
       "vitest/globals"
