@@ -104,7 +104,10 @@ const server = createServer(await app.listener()).listen(3000)
 
 process.on('SIGTERM', () => {
   server.close()
+  setInterval(() => server.closeIdleConnections(), 500).unref()
 })
 ```
 
-`server.close()` stops accepting new connections. The process exits once the last request is done, unless something else keeps it running, such as an open database connection.
+`server.close()` stops accepting new connections, and closes those that aren't in use. Clients and proxies keep connections open between requests, so the interval closes the rest as they finish. Without it, the process can stay for several seconds after the last request.
+
+The process then exits by itself, unless something else keeps it running, such as an open database connection.
