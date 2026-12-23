@@ -82,6 +82,14 @@ export interface Configuration {
    * Defaults to 20. More files are refused with a 413 error.
    */
   'http.body.maxFiles': number
+
+  /**
+   * Maximum size in bytes of a whole multipart body, with all files and fields together.
+   *
+   * Defaults to 110 MiB, which leaves room for one file of the default maximum size. Larger
+   * bodies are refused with a 413 error, before reading anything if the client sends the size.
+   */
+  'http.body.maxMultipartSize': number
 }
 
 /**

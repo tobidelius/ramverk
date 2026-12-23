@@ -1,4 +1,4 @@
-import Request, { type RequestOptions } from '../../../src/http/request.js'
+import Request, { isValidHost, type RequestOptions } from '../../../src/http/request.js'
 import { UrlencodedError } from '../../../src/http/urlencoded.js'
 import { rawRequest, type RawRequestOptions } from '../../support/http.js'
 
@@ -108,6 +108,24 @@ describe('Request', () => {
 
       expect(request.host).toBe('target.com:8080')
     })
+
+    it('uses the authority of HTTP/2 requests', () => {
+      expect(createRequest({ headers: { ':authority': 'Example.com' } }).host).toBe('example.com')
+    })
+
+    it.each(['', 'example.com', 'a_b.example.com.:3000', '127.0.0.1', '[::1]:80', 'xn--4ca.se'])(
+      'accepts %j as valid',
+      (host) => {
+        expect(isValidHost(host)).toBe(true)
+      },
+    )
+
+    it.each(['a"><b', 'a b', 'user@example.com', 'a/b', 'a?b', 'a:b', '[::1', 'å.se', 'a\n'])(
+      'does not accept %j as valid',
+      (host) => {
+        expect(isValidHost(host)).toBe(false)
+      },
+    )
 
     it('is empty without a host header', () => {
       const request = createRequest({ headers: {} })
