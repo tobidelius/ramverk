@@ -114,5 +114,6 @@ Any other error becomes a 500 response. In development, the response includes th
 - [File uploads](guide/uploads.md)
 - [Configuration](guide/configuration.md)
 - [Cookies](guide/cookies.md)
+- [Static files](guide/static-files.md)
 - [Caching](guide/caching.md)
 - [Deployment](guide/deployment.md)

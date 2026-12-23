@@ -11,6 +11,7 @@ Ramverk is in early development, so expect both the API and these pages to chang
 - [Request bodies](guide/bodies.md): read forms and JSON.
 - [File uploads](guide/uploads.md): receive files and keep them.
 - [Cookies](guide/cookies.md): plain, signed and encrypted cookies.
+- [Static files](guide/static-files.md): serve images, styles and scripts from a directory.
 - [Caching](guide/caching.md): avoid sending or creating the same response twice.
 - [Deployment](guide/deployment.md): run behind a proxy, in production.
 
