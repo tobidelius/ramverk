@@ -15,6 +15,27 @@ const REDIRECTS = [301, 302, 303, 307, 308] as const
 export type RedirectStatus = (typeof REDIRECTS)[number]
 
 /**
+ * Settings for `ctx.redirect()`.
+ */
+export interface RedirectOptions {
+  /**
+   * Status code of the response. Defaults to 302.
+   */
+  status?: RedirectStatus
+
+  /**
+   * Whether the URL can be on another host. Defaults to false. Don't set it for URLs that come
+   * from the client.
+   */
+  external?: boolean
+}
+
+/**
+ * Base for parsing relative URLs. The domain is reserved, so it never belongs to a real site.
+ */
+const RELATIVE = 'http://relative.invalid'
+
+/**
  * State shared by middleware while handling a request, read and written with `ctx.get()` and
  * `ctx.set()`.
  *
@@ -172,25 +193,45 @@ export default class Context<P extends Params = Params> extends Store<State, 'st
    * The status is 302 by default, which is temporary. Use 303 to always continue with GET, 301
    * or 308 for a permanent move, and 307 or 308 to keep the method and body.
    *
-   * Don't pass on a URL from the client without checking it, since it can lead to another site.
+   * URLs on another host than the request's are refused, subdomains included, so a URL from the
+   * client can't lead to another site. Set `external` to allow them. The port can differ.
    *
    * ```ts
    * ctx.redirect('/login')
    * ctx.redirect(`/posts/${post.id}`, 303)
-   * ctx.redirect('https://example.com/', 301)
+   * ctx.redirect('https://example.com/', { external: true, status: 301 })
    * ```
    *
    * @throws {RangeError} If the status is not a redirect.
+   * @throws {Error} If the URL is on another host and `external` is not set.
    */
-  redirect(location: string | URL, status: RedirectStatus = 302): void {
+  redirect(location: string | URL, options: RedirectStatus | RedirectOptions = {}): void {
+    const { status = 302, external = false } =
+      typeof options === 'number' ? { status: options } : options
     if (!REDIRECTS.includes(status)) {
       throw new RangeError(`Redirect status must be ${REDIRECTS.join(', ')}, got ${status}`)
     }
 
     // Headers can't contain other characters. Existing percent-encoding is kept.
     const encoded = String(location).replace(/[^\x21-\x7e]+/g, encodeURIComponent)
+    if (!external && !isInternal(encoded, this.request.hostname)) {
+      throw new Error(`Redirect to "${encoded}" leaves the site, set "external" to allow it`)
+    }
+
     this.response.set('location', encoded).remove('content-type')
     this.response.status = status
     this.response.body = null
   }
+}
+
+/**
+ * Whether a URL is relative or on the given host, whatever the port, once a browser has parsed it.
+ */
+function isInternal(location: string, hostname: string): boolean {
+  // Parsed without a base first, since `http:example.com` is only relative on some pages.
+  const target = URL.parse(location) ?? URL.parse(location, RELATIVE)
+  if (!target) return false
+  if (target.origin === RELATIVE) return true
+  if (target.protocol !== 'http:' && target.protocol !== 'https:') return false
+  return target.hostname === URL.parse(`http://${hostname}`)?.hostname
 }

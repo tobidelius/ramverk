@@ -129,7 +129,21 @@ It doesn't stop your code, so `return` afterwards if there is more to skip.
 | `301` | The page has moved for good |
 | `307`, `308` | As `302` and `301`, but the client must repeat the same method and body |
 
-> **Warning:** Don't redirect to a URL from the client, such as `?return_to=`, without checking it. It could lead to a fake copy of your site. Note that `//example.com` also leads to another site, even though it starts with a slash.
+To protect your users, `ctx.redirect()` throws if the URL leads to another host than the one in the request. A link with `?return_to=https://evil.example` can then not send someone to a fake copy of your site. Any port on the same host is fine, but a subdomain counts as another host.
+
+Set `external` when you do want to leave the site:
+
+```ts
+app.use((ctx) => {
+  ctx.redirect('https://example.com/', { external: true })
+})
+```
+
+Set the status in the same place if you need another one, as in `{ external: true, status: 301 }`.
+
+> **Warning:** Don't set `external` for a URL that comes from the client.
+
+Behind a proxy that changes the `host` header, the app needs [`http.trustProxy`](deployment.md#trust-the-proxy) to recognize full URLs to your own site. Paths such as `/login` always work.
 
 ## Paths and methods without a route
 

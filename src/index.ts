@@ -7,6 +7,7 @@ export { default as compose, type Middleware, type Next } from './compose.js'
 export {
   state,
   type default as Context,
+  type RedirectOptions,
   type RedirectStatus,
   type State,
   type StateKey,

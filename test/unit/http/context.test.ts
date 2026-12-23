@@ -78,7 +78,9 @@ describe('Context', () => {
       const ctx = createContext()
 
       ctx.redirect('/', status)
+      expect(ctx.response.status).toBe(status)
 
+      ctx.redirect('/', { status })
       expect(ctx.response.status).toBe(status)
     })
 
@@ -101,6 +103,64 @@ describe('Context', () => {
       ctx.redirect(location)
 
       expect(ctx.response.get('location')).toBe(expected)
+    })
+
+    it.each([
+      '',
+      'page',
+      '../a',
+      '?a=//evil.com',
+      '#a',
+      '/a//evil.com',
+      'http://example.com/',
+      'https://EXAMPLE.com:443/a',
+      'https://example.com:8080/',
+      ' //evil.com',
+    ])('accepts %j', (location) => {
+      expect(() => createContext().redirect(location)).not.toThrow()
+    })
+
+    it.each([
+      'https://evil.com/',
+      'https://www.example.com/',
+      'https://example.com.evil.com/',
+      'https://example.com@evil.com/',
+      '//evil.com',
+      '///evil.com',
+      '/\\evil.com',
+      '\\\\evil.com',
+      'http:evil.com',
+      'https:evil.com',
+      'https:/evil.com',
+      'javascript:alert(1)',
+      'data:text/html,a',
+      'https://',
+    ])('refuses %j, unless it is external', (location) => {
+      const ctx = createContext()
+
+      expect(() => ctx.redirect(location)).toThrow('leaves the site')
+      expect(ctx.response.has('location')).toBe(false)
+      expect(ctx.response.status).toBe(200)
+
+      ctx.redirect(location, { external: true })
+      expect(ctx.response.get('location')).toBe(location)
+    })
+
+    it.each([
+      ['localhost:3000', 'http://localhost:5173/a'],
+      ['[::1]:3000', 'http://[::1]/a'],
+    ])('ignores the port of host %j', (host, location) => {
+      const ctx = createContext({ headers: { host } })
+
+      expect(() => ctx.redirect(location)).not.toThrow()
+      expect(() => ctx.redirect('http://127.0.0.1:3000/a')).toThrow('leaves the site')
+    })
+
+    it('accepts paths, but no hosts, when the request has none', () => {
+      const ctx = createContext({ headers: {} })
+
+      expect(() => ctx.redirect('/a')).not.toThrow()
+      expect(() => ctx.redirect('http://example.com/')).toThrow('leaves the site')
     })
   })
 })
