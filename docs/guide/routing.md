@@ -103,6 +103,34 @@ app.map('/orgs/:org', repos)
 
 If a prefix and a route below it use the same parameter name, you get the route's value. Give them different names if you need both.
 
+## Redirect
+
+Send the client to another URL with `ctx.redirect()`:
+
+```ts
+app.map('/posts', (posts) => {
+  posts.post('/', async (ctx) => {
+    const post = await createPost(ctx.request.body)
+    ctx.redirect(`/posts/${post.id}`, 303)
+  })
+
+  posts.get('/latest', (ctx) => {
+    ctx.redirect('/posts/42')
+  })
+})
+```
+
+It doesn't stop your code, so `return` afterwards if there is more to skip.
+
+| Status | Use it when |
+| --- | --- |
+| `302` (default) | The redirect is temporary |
+| `303` | A form was handled, and the browser should continue with a GET request |
+| `301` | The page has moved for good |
+| `307`, `308` | As `302` and `301`, but the client must repeat the same method and body |
+
+> **Warning:** Don't redirect to a URL from the client, such as `?return_to=`, without checking it. It could lead to a fake copy of your site. Note that `//example.com` also leads to another site, even though it starts with a slash.
+
 ## Paths and methods without a route
 
 Once an app has routes, a path that matches none of them gives a 404 error. If the path exists but not for the method, it gives a 405 error with an `allow` header.

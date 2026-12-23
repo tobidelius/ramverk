@@ -4,7 +4,13 @@ export { config, type ConfigKey, type Configuration } from './configuration.js'
 
 // Middleware
 export { default as compose, type Middleware, type Next } from './compose.js'
-export { state, type default as Context, type State, type StateKey } from './http/context.js'
+export {
+  state,
+  type default as Context,
+  type RedirectStatus,
+  type State,
+  type StateKey,
+} from './http/context.js'
 
 // Routing
 export { default as Routes } from './router/routes.js'

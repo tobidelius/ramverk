@@ -7,6 +7,13 @@ import Response from './response.js'
 import type { Params } from '../router/match.js'
 import Store, { createKey, type StoreKey } from '../store.js'
 
+const REDIRECTS = [301, 302, 303, 307, 308] as const
+
+/**
+ * Status codes that `ctx.redirect()` can use.
+ */
+export type RedirectStatus = (typeof REDIRECTS)[number]
+
 /**
  * State shared by middleware while handling a request, read and written with `ctx.get()` and
  * `ctx.set()`.
@@ -156,5 +163,34 @@ export default class Context<P extends Params = Params> extends Store<State, 'st
    */
   get fresh(): boolean {
     return isFresh(this.request, this.response)
+  }
+
+  /**
+   * Send the client to another URL, instead of a body. Return afterwards, since the rest of the
+   * middleware still runs otherwise.
+   *
+   * The status is 302 by default, which is temporary. Use 303 to always continue with GET, 301
+   * or 308 for a permanent move, and 307 or 308 to keep the method and body.
+   *
+   * Don't pass on a URL from the client without checking it, since it can lead to another site.
+   *
+   * ```ts
+   * ctx.redirect('/login')
+   * ctx.redirect(`/posts/${post.id}`, 303)
+   * ctx.redirect('https://example.com/', 301)
+   * ```
+   *
+   * @throws {RangeError} If the status is not a redirect.
+   */
+  redirect(location: string | URL, status: RedirectStatus = 302): void {
+    if (!REDIRECTS.includes(status)) {
+      throw new RangeError(`Redirect status must be ${REDIRECTS.join(', ')}, got ${status}`)
+    }
+
+    // Headers can't contain other characters. Existing percent-encoding is kept.
+    const encoded = String(location).replace(/[^\x21-\x7e]+/g, encodeURIComponent)
+    this.response.set('location', encoded).remove('content-type')
+    this.response.status = status
+    this.response.body = null
   }
 }

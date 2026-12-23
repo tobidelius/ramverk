@@ -61,4 +61,46 @@ describe('Context', () => {
 
     expect(app.get('http.trustProxy')).toBe(false)
   })
+
+  describe('redirect', () => {
+    it('sets the location and a temporary status, and removes the body', () => {
+      const ctx = createContext()
+      ctx.response.set('content-type', 'text/html').set('x-name', 'a').body = 'page'
+
+      ctx.redirect('/login')
+
+      expect(ctx.response.status).toBe(302)
+      expect(ctx.response.body).toBeNull()
+      expect(ctx.response.headers).toEqual({ location: '/login', 'x-name': 'a' })
+    })
+
+    it.each([301, 302, 303, 307, 308] as const)('accepts status %d', (status) => {
+      const ctx = createContext()
+
+      ctx.redirect('/', status)
+
+      expect(ctx.response.status).toBe(status)
+    })
+
+    it.each([200, 300, 304, 404])('refuses status %d', (status) => {
+      const ctx = createContext()
+
+      expect(() => ctx.redirect('/', status as 302)).toThrow(RangeError)
+      expect(ctx.response.has('location')).toBe(false)
+    })
+
+    it.each([
+      ['/a?b=c&d#e', '/a?b=c&d#e'],
+      ['/å 😀', '/%C3%A5%20%F0%9F%98%80'],
+      ['/%C3%A5', '/%C3%A5'],
+      ['/a\r\nx-evil: 1', '/a%0D%0Ax-evil:%201'],
+      [new URL('https://example.com/å'), 'https://example.com/%C3%A5'],
+    ])('sends %j as %j', (location, expected) => {
+      const ctx = createContext()
+
+      ctx.redirect(location)
+
+      expect(ctx.response.get('location')).toBe(expected)
+    })
+  })
 })
