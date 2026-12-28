@@ -1,14 +1,14 @@
 import Application from '../../../src/application.js'
 import Context, { state } from '../../../src/http/context.js'
 import { UrlencodedError } from '../../../src/http/urlencoded.js'
-import { createContext, rawRequest, rawResponse } from '../../support/http.js'
+import { createContext, rawRequest, rawResponse, withoutRoute } from '../../support/http.js'
 
 describe('Context', () => {
   it('holds the app and wraps the raw request and response', () => {
     const app = new Application()
     const req = rawRequest()
     const res = rawResponse()
-    const ctx = new Context(app, req, res)
+    const ctx = new Context(app, req, res, withoutRoute)
 
     expect(ctx.app).toBe(app)
     expect(ctx.request.raw).toBe(req)

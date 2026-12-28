@@ -16,7 +16,7 @@ export {
 // Routing
 export { default as Routes } from './router/routes.js'
 export type { Handler, Handlers } from './router/handler.js'
-export type { Match, Params, RouteParams } from './router/match.js'
+export type { Match, Params, Route, RouteParams } from './router/match.js'
 
 // Request
 export type { default as Request } from './http/request.js'

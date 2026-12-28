@@ -58,6 +58,22 @@ type SegmentParams<Segment extends string> = Segment extends `:${infer Name}` | 
 type Flatten<T> = { [K in keyof T & string]: string }
 
 /**
+ * Route that a request matched.
+ */
+export interface Route {
+  /**
+   * Method the route was added for, in uppercase. It is `GET` for a HEAD request that uses a GET
+   * route.
+   */
+  readonly method: string
+
+  /**
+   * Pattern with all prefixes, such as `/users/:id`.
+   */
+  readonly pattern: string
+}
+
+/**
  * Result of finding a path in the routes.
  */
 export interface Match {
@@ -66,6 +82,11 @@ export interface Match {
    * method. Answer with 405 Method Not Allowed in that case.
    */
   handler: Handler | undefined
+
+  /**
+   * Route the handler belongs to, or `undefined` when there is no handler.
+   */
+  route: Route | undefined
 
   /**
    * Decoded values of the route's parameters and wildcard. They come from the client and can

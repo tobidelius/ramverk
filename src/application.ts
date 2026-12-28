@@ -14,7 +14,7 @@ import Context from './http/context.js'
 import HttpError from './http/error.js'
 import { isValidHost } from './http/request.js'
 import type { Params, RouteParams } from './router/match.js'
-import Routes from './router/routes.js'
+import Routes, { type Resolved } from './router/routes.js'
 import Store from './store.js'
 
 /**
@@ -357,7 +357,13 @@ export default class Application extends Store<Configuration, 'config'> {
     req: IncomingMessage,
     res: ServerResponse,
   ): Promise<void> {
-    const ctx = new Context(this, req, res)
+    // Looked up on first use, since middleware can change the method before that.
+    let resolved: Resolved | undefined
+    const resolve = () => {
+      resolved ??= this.#routes.resolve(ctx.request.method, ctx.request.pathname)
+      return resolved
+    }
+    const ctx: Context = new Context(this, req, res, resolve)
     try {
       if (!isValidHost(ctx.request.host)) throw new HttpError(400, 'Invalid host')
       ctx.request.body = await parseBody(ctx.request, {
@@ -376,7 +382,9 @@ export default class Application extends Store<Configuration, 'config'> {
           }
         },
       })
-      await run(ctx, () => this.#route(ctx))
+      await run(ctx, async () => {
+        await resolve().handler(ctx)
+      })
       await this.#send(ctx)
     } catch (error) {
       this.report(error, ctx)
@@ -388,18 +396,6 @@ export default class Application extends Store<Configuration, 'config'> {
         res.destroy()
       }
     }
-  }
-
-  /**
-   * Run the route for a request that has passed all middleware.
-   *
-   * @throws {HttpError} With status 404 if no route has the path, and 405 if none of those that
-   * do has the method.
-   */
-  async #route(ctx: Context): Promise<void> {
-    const { handler, params } = this.#routes.resolve(ctx.request.method, ctx.request.pathname)
-    ctx.params = params
-    await handler(ctx)
   }
 
   /**

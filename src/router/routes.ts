@@ -2,9 +2,20 @@ import type { Middleware, Next } from '../compose.js'
 import type Context from '../http/context.js'
 import HttpError from '../http/error.js'
 import { combine, type Handler, type Handlers } from './handler.js'
-import type { JoinParams, Match, Params } from './match.js'
+import type { JoinParams, Match, Params, Route } from './match.js'
 import Node, { type Closest } from './node.js'
 import { decode, parse, type Segment, split } from './path.js'
+
+/**
+ * What to run for a request, whether or not there is a route.
+ *
+ * @internal
+ */
+export interface Resolved {
+  handler: Handler
+  route: Route | undefined
+  params: Params
+}
 
 /**
  * Route table that finds the handler for a method and path.
@@ -29,7 +40,8 @@ import { decode, parse, type Segment, split } from './path.js'
  *   .map('/admin', adminRoutes)
  *
  * routes.find('GET', '/users/42')
- * // { handler: showUser, params: { id: '42' }, methods: ['GET', 'HEAD'] }
+ * // { handler: showUser, params: { id: '42' }, methods: ['GET', 'HEAD'],
+ * //   route: { method: 'GET', pattern: '/users/:id' } }
  * ```
  *
  * Handlers get `ctx.params` typed from their pattern, together with the params of the
@@ -288,10 +300,11 @@ export default class Routes<Inherited extends Params = Record<never, never>> {
       (node) => handlerFor(node, verb) !== undefined,
     )
     if (found) {
-      const { node, layers } = found
+      const { node, layers, pattern } = found
       const handler = handlerFor(node, verb) as Handler
       return {
         handler: layers.reduce((inner, layer) => layer.wrap(inner), handler),
+        route: { method: node.handlers.has(verb) ? verb : 'GET', pattern: pattern || '/' },
         params,
         methods: methodsOf(node),
       }
@@ -305,7 +318,12 @@ export default class Routes<Inherited extends Params = Record<never, never>> {
     })
     if (methods.size === 0) return null
 
-    return { handler: undefined, params: Object.create(null), methods: [...methods] }
+    return {
+      handler: undefined,
+      route: undefined,
+      params: Object.create(null),
+      methods: [...methods],
+    }
   }
 
   /**
@@ -316,16 +334,19 @@ export default class Routes<Inherited extends Params = Record<never, never>> {
    *
    * @internal
    */
-  resolve(method: string, path: string): { handler: Handler; params: Params } {
+  resolve(method: string, path: string): Resolved {
     const match = this.find(method, path)
-    if (match?.handler) return { handler: match.handler, params: match.params }
+    if (match?.handler) {
+      return { handler: match.handler, route: match.route, params: match.params }
+    }
 
     const fail = () => {
       if (!match) throw new HttpError(404)
       throw new HttpError(405, undefined, { headers: { allow: match.methods.join(', ') } })
     }
     const { layers, params } = this.#owner(path)
-    return { handler: layers.reduce<Handler>((inner, layer) => layer.wrap(inner), fail), params }
+    const handler = layers.reduce<Handler>((inner, layer) => layer.wrap(inner), fail)
+    return { handler, route: undefined, params }
   }
 
   /**

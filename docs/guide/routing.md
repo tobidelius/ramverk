@@ -56,6 +56,36 @@ When no route matches, `next()` throws the [404 or 405 error](#paths-and-methods
 
 If several groups match, only the one with the longest prefix runs, together with the groups it is nested in.
 
+### See which route matches
+
+`ctx.route` is the route that the request matches, with its `method` and full `pattern`. It works in all middleware, `app.use()` included, and so does `ctx.params`. Use it to group requests in logs, for example:
+
+```ts
+app.use(async (ctx, next) => {
+  const start = performance.now()
+  try {
+    await next()
+  } finally {
+    console.log(ctx.route?.pattern, performance.now() - start) // /users/:id 1.2
+  }
+})
+```
+
+It is `undefined` when no route matches the path and method. Check it to run something only for routes that exist, like a `before_action` in Ruby on Rails:
+
+```ts
+app.map('/orgs/:org', (org) => {
+  org.use(async (ctx, next) => {
+    if (ctx.route) await countVisit(ctx.params.org)
+    await next()
+  })
+})
+```
+
+> **Warning:** Don't use it to skip a login check. Visitors would then get a 404 for pages that don't exist and the login page for those that do, and could find out which ones exist.
+
+The route is looked up the first time you use `ctx.route` or `ctx.params`, and is then the one that runs. Middleware that changes the method, such as from a `_method` field in a form, must therefore come first.
+
 ### Require login
 
 Check the user before `next()`, and keep it in the state for the routes:

@@ -26,6 +26,11 @@ export interface Found {
    * Router roots along the match that have middleware, innermost first.
    */
   layers: Node[]
+
+  /**
+   * Pattern of the route, from where the match started.
+   */
+  pattern: string
 }
 
 /**
@@ -59,6 +64,11 @@ export interface Closest {
  * @internal
  */
 export default class Node {
+  /**
+   * Pattern from the root of its router to this node, or an empty string for the root.
+   */
+  readonly path: string
+
   /**
    * Name of the parameter or wildcard this node captures, or an empty string for a static node.
    */
@@ -105,7 +115,8 @@ export default class Node {
    *
    * @internal
    */
-  constructor(name = '') {
+  constructor(path = '', name = '') {
+    this.path = path
     this.name = name
   }
 
@@ -120,16 +131,16 @@ export default class Node {
       case 'static': {
         let node = this.children.get(segment.value)
         if (!node) {
-          node = new Node()
+          node = new Node(`${this.path}/${segment.value}`)
           this.children.set(segment.value, node)
         }
         return node
       }
       case 'param':
-        this.param ??= new Node(segment.name)
+        this.param ??= new Node(`${this.path}/:${segment.name}`, segment.name)
         return this.param
       case 'wildcard':
-        this.wildcard ??= new Node(segment.name)
+        this.wildcard ??= new Node(`${this.path}/*${segment.name}`, segment.name)
         return this.wildcard
     }
   }
@@ -164,7 +175,9 @@ export default class Node {
     accept: Accept,
   ): Found | undefined {
     if (index === segments.length) {
-      if (this.handlers.size > 0 && accept(this)) return { node: this, layers: [] }
+      if (this.handlers.size > 0 && accept(this)) {
+        return { node: this, layers: [], pattern: this.path }
+      }
       return this.#matchMounts(segments, index, params, accept)
     }
 
@@ -187,7 +200,7 @@ export default class Node {
 
     if (this.wildcard && this.wildcard.handlers.size > 0 && accept(this.wildcard)) {
       params[this.wildcard.name] = segments.slice(index).join('/')
-      return { node: this.wildcard, layers: [] }
+      return { node: this.wildcard, layers: [], pattern: this.wildcard.path }
     }
 
     return undefined
@@ -204,7 +217,10 @@ export default class Node {
   ): Found | undefined {
     for (const root of this.mounts) {
       const found = root.match(segments, index, params, accept)
-      if (found) return found
+      if (found) {
+        found.pattern = this.path + found.pattern
+        return found
+      }
     }
     return undefined
   }

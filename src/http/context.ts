@@ -4,7 +4,8 @@ import { isFresh } from './cache.js'
 import Cookies from './cookies.js'
 import Request from './request.js'
 import Response from './response.js'
-import type { Params } from '../router/match.js'
+import type { Params, Route } from '../router/match.js'
+import type { Resolved } from '../router/routes.js'
 import Store, { createKey, type StoreKey } from '../store.js'
 
 const REDIRECTS = [301, 302, 303, 307, 308] as const
@@ -132,29 +133,24 @@ export default class Context<P extends Params = Params> extends Store<State, 'st
   readonly cookies: Cookies
 
   /**
-   * Decoded values of the parameters in the matched route, by name. Without a match, it only has
-   * those in the prefix of the group that handles the request. Empty in middleware added with
-   * `app.use()`, until `next()` has been called.
-   *
-   * They come from the client and can contain anything, `/` and `..` included, so don't use them
-   * as file paths unchecked.
-   *
-   * ```ts
-   * routes.get('/users/:id', (ctx) => {
-   *   ctx.params.id // '42' for /users/42
-   * })
-   * ```
+   * Look up the route. It gives the same result each time, which is also what the app runs.
    */
-  params: P = Object.create(null)
+  readonly #resolve: () => Resolved
 
   /**
    * Create the context for a request that `app` handles.
    *
    * @internal
    */
-  constructor(app: Application, req: IncomingMessage, res: ServerResponse) {
+  constructor(
+    app: Application,
+    req: IncomingMessage,
+    res: ServerResponse,
+    resolve: () => Resolved,
+  ) {
     super()
     this.app = app
+    this.#resolve = resolve
     this.request = new Request(req, {
       tldLength: app.get('http.tldLength'),
       trustProxy: app.get('http.trustProxy'),
@@ -168,6 +164,41 @@ export default class Context<P extends Params = Params> extends Store<State, 'st
     this.cookies = new Cookies(this.request, this.response, () =>
       [app.get('http.cookies.secret')].flat(),
     )
+  }
+
+  /**
+   * Route that the request matches, or undefined if it ends in a 404 or 405 error, unless
+   * middleware answers first.
+   *
+   * Don't skip a login check when it is undefined, since that reveals which pages exist.
+   *
+   * The route is looked up the first time `route` or `params` is used, and is then the one that
+   * runs. Middleware that changes the method or path must therefore come before.
+   *
+   * ```ts
+   * ctx.route?.pattern // '/users/:id'
+   * ctx.route?.method // 'GET'
+   * ```
+   */
+  get route(): Route | undefined {
+    return this.#resolve().route
+  }
+
+  /**
+   * Decoded values of the parameters in the route, by name. Without a route for the path, it only
+   * has those in the prefix of the group that the path belongs to.
+   *
+   * They come from the client and can contain anything, `/` and `..` included, so don't use them
+   * as file paths unchecked.
+   *
+   * ```ts
+   * routes.get('/users/:id', (ctx) => {
+   *   ctx.params.id // '42' for /users/42
+   * })
+   * ```
+   */
+  get params(): P {
+    return this.#resolve().params as P
   }
 
   /**

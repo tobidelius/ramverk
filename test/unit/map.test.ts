@@ -2,6 +2,7 @@ import { once } from 'node:events'
 import { createServer, request, type IncomingMessage, type Server } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import Application from '../../src/application.js'
+import type { Middleware } from '../../src/compose.js'
 import HttpError from '../../src/http/error.js'
 import Routes from '../../src/router/routes.js'
 
@@ -56,7 +57,7 @@ describe('Application.map', () => {
     expect((await send('/admin', { method: 'POST' })).status).toBe(201)
   })
 
-  it('runs routes after all middleware, which sees the params on the way out', async () => {
+  it('runs routes after all middleware, which can already see the params', async () => {
     const log: unknown[] = []
     app.map('/', (routes) => {
       routes.get('/:id', () => {
@@ -71,7 +72,7 @@ describe('Application.map', () => {
 
     await send('/1')
 
-    expect(log).toEqual([{}, 'route', { id: '1' }])
+    expect(log).toEqual([{ id: '1' }, 'route', { id: '1' }])
   })
 
   it('does not run routes when middleware does not call next', async () => {
@@ -149,6 +150,63 @@ describe('Application.map', () => {
       expect(response.headers.get('access-control-allow-origin')).toBe('*')
     }
     expect((await send('/other')).headers.has('access-control-allow-origin')).toBe(false)
+  })
+
+  it('tells all middleware which route the request matches', async () => {
+    const seen: unknown[] = []
+    const record: Middleware = (ctx, next) => {
+      seen.push(ctx.route && `${ctx.route.method} ${ctx.route.pattern}`)
+      return next()
+    }
+    app.use(record).map('/orgs/:org', (routes) => {
+      routes.use(record).get('/repos/:repo', record, () => {})
+    })
+
+    await send('/orgs/1/repos/2')
+    await send('/orgs/1/repos/2', { method: 'HEAD' })
+    expect(seen.splice(0)).toEqual(Array(6).fill('GET /orgs/:org/repos/:repo'))
+
+    await send('/orgs/1/repos/2', { method: 'POST' })
+    await send('/orgs/1/missing')
+    expect(seen.splice(0)).toEqual([undefined, undefined, undefined, undefined])
+  })
+
+  it('runs the route for a method that middleware has changed', async () => {
+    app
+      .use((ctx, next) => {
+        if (ctx.request.body._method === 'delete') ctx.request.raw.method = 'DELETE'
+        return next()
+      })
+      .use((ctx, next) => {
+        ctx.response.set('x-route', String(ctx.route?.method))
+        return next()
+      })
+      .map(
+        '/',
+        new Routes().post('/', () => {}).delete('/', () => {}),
+      )
+
+    const body = new URLSearchParams({ _method: 'delete' })
+    expect((await send('/', { method: 'POST', body })).headers.get('x-route')).toBe('DELETE')
+  })
+
+  it('looks up the route once, however many times it is used', async () => {
+    const resolve = vi.spyOn(Routes.prototype, 'resolve')
+    app
+      .use((ctx, next) => {
+        void ctx.route
+        void ctx.params
+        return next()
+      })
+      .map(
+        '/',
+        new Routes().get('/', (ctx) => void ctx.route),
+      )
+
+    await send('/')
+
+    expect(resolve).toHaveBeenCalledTimes(1)
+    resolve.mockRestore()
   })
 
   it('answers HEAD without the body of the GET route', async () => {

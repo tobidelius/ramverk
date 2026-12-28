@@ -2,6 +2,7 @@ import { IncomingMessage, ServerResponse } from 'node:http'
 import { Socket } from 'node:net'
 import Application from '../../src/application.js'
 import Context from '../../src/http/context.js'
+import Routes from '../../src/router/routes.js'
 
 export interface RawRequestOptions {
   method?: string
@@ -30,9 +31,14 @@ export function rawResponse(): ServerResponse {
   return new ServerResponse(rawRequest())
 }
 
+/**
+ * Look up a route in an app without any.
+ */
+export const withoutRoute = () => new Routes().resolve('GET', '/')
+
 export function createContext(
   options: RawRequestOptions = {},
   app: Application = new Application(),
 ): Context {
-  return new Context(app, rawRequest(options), rawResponse())
+  return new Context(app, rawRequest(options), rawResponse(), withoutRoute)
 }

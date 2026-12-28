@@ -275,6 +275,16 @@ describe('Routes', () => {
     })
   })
 
+  it('gives the full pattern and the method of the route', () => {
+    const shared = new Routes().get('/', noop).get('/å/*path', noop)
+    const routes = new Routes().map('/', shared).map('/a/:id', new Routes().map('/b/', shared))
+
+    expect(routes.find('GET', '/')?.route).toEqual({ method: 'GET', pattern: '/' })
+    expect(routes.find('head', '//a/1/b/')?.route).toEqual({ method: 'GET', pattern: '/a/:id/b' })
+    expect(routes.find('GET', '/a/1/b/%C3%A5/x/y')?.route?.pattern).toBe('/a/:id/b/å/*path')
+    expect(routes.find('POST', '/')?.route).toBeUndefined()
+  })
+
   describe('resolve', () => {
     /**
      * Run what is resolved for a request, and get the log, the params and the error status.
