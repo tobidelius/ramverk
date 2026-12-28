@@ -1,4 +1,4 @@
-import type { Middleware, Next } from '../compose.js'
+import compose, { type Middleware, type Next } from '../compose.js'
 import type Context from '../http/context.js'
 import HttpError from '../http/error.js'
 import { combine, type Handler, type Handlers } from './handler.js'
@@ -303,7 +303,7 @@ export default class Routes<Inherited extends Params = Record<never, never>> {
       const { node, layers, pattern } = found
       const handler = handlerFor(node, verb) as Handler
       return {
-        handler: layers.reduce((inner, layer) => layer.wrap(inner), handler),
+        handler: wrap(handler, layers),
         route: { method: node.handlers.has(verb) ? verb : 'GET', pattern: pattern || '/' },
         params,
         methods: methodsOf(node),
@@ -345,7 +345,7 @@ export default class Routes<Inherited extends Params = Record<never, never>> {
       throw new HttpError(405, undefined, { headers: { allow: match.methods.join(', ') } })
     }
     const { layers, params } = this.#owner(path)
-    const handler = layers.reduce<Handler>((inner, layer) => layer.wrap(inner), fail)
+    const handler = wrap(fail, layers)
     return { handler, route: undefined, params }
   }
 
@@ -401,6 +401,20 @@ export default class Routes<Inherited extends Params = Record<never, never>> {
     }
     return node
   }
+}
+
+/**
+ * Make the middleware of router roots, innermost first, run before a handler.
+ */
+function wrap(handler: Handler, layers: Node[]): Handler {
+  if (layers.length === 0) return handler
+
+  // One chain for all of them is faster than a chain for each.
+  const chain: Middleware[] = []
+  for (const layer of layers.toReversed()) chain.push(...layer.middleware)
+  chain.push(handler)
+  const run = compose(chain)
+  return (ctx) => run(ctx)
 }
 
 /**

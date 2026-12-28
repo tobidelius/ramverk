@@ -1,4 +1,4 @@
-import compose, { type Middleware } from '../compose.js'
+import type { Middleware } from '../compose.js'
 import type { Handler } from './handler.js'
 import type { Params } from './match.js'
 import type { Segment } from './path.js'
@@ -266,29 +266,6 @@ export default class Node {
       undefined,
     )
   }
-
-  /**
-   * Wrap a handler so this node's middleware runs before it.
-   */
-  wrap(handler: Handler): Handler {
-    const stack = this.#stack()
-    return (ctx) =>
-      stack(ctx, async () => {
-        await handler(ctx)
-      })
-  }
-
-  /**
-   * This node's middleware combined into one function.
-   *
-   * Composing once is enough: the result reads `middleware` on every run, so middleware added
-   * later is included.
-   */
-  #stack(): ReturnType<typeof compose> {
-    this.#composed ??= compose(this.middleware)
-    return this.#composed
-  }
-  #composed?: ReturnType<typeof compose>
 
   /**
    * Whether `target` is this node or can be reached from it, through children and mounts.
