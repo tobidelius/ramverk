@@ -4,6 +4,7 @@ describe('index', () => {
   it('exports the public API and nothing internal', () => {
     expect(Object.keys(ramverk).sort()).toEqual([
       'Application',
+      'Ejs',
       'HttpError',
       'Routes',
       'Store',

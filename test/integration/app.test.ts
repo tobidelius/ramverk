@@ -183,6 +183,16 @@ describe('an app with the built package', () => {
     })
   })
 
+  it('renders views in a layout', async () => {
+    const response = await new Browser().send('/about')
+
+    expect(response.headers.get('content-type')).toBe('text/html; charset=utf-8')
+    expect(await response.text()).toBe(
+      '<!DOCTYPE html>\n<title>About Blogs &amp; more</title>\n<nav>/about</nav>\n' +
+        '<h1>Blogs &amp; more</h1>\n\n',
+    )
+  })
+
   it('serves assets that browsers can cache', async () => {
     const response = await new Browser().send('/assets/app.css')
 

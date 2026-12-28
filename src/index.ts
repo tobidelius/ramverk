@@ -31,6 +31,9 @@ export type { default as Response, ResponseBody } from './http/response.js'
 export type { default as Cookies, CookieOptions } from './http/cookies.js'
 export type { default as SealedCookies } from './http/sealed.js'
 
+// Views
+export { default as Ejs, type EjsOptions, type RenderOptions } from './ejs.js'
+
 // Errors
 export { default as HttpError, type HttpErrorOptions } from './http/error.js'
 export { UrlencodedError, type UrlencodedErrorCode } from './http/urlencoded.js'

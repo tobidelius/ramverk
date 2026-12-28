@@ -1,7 +1,10 @@
 import type { IncomingMessage, ServerResponse } from 'node:http'
+import { extname } from 'node:path'
 import type Application from '../application.js'
+import type { RenderOptions } from '../ejs.js'
 import { isFresh } from './cache.js'
 import Cookies from './cookies.js'
+import MEDIA_TYPES from './media-types.js'
 import Request from './request.js'
 import Response from './response.js'
 import type { Params, Route } from '../router/match.js'
@@ -216,6 +219,27 @@ export default class Context<P extends Params = Params> extends Store<State, 'st
    */
   get fresh(): boolean {
     return isFresh(this.request, this.response)
+  }
+
+  /**
+   * Render a template in `views.paths` and use it as body. The template can also use `ctx`.
+   *
+   * It is sent as HTML, unless the name has another file extension: `feed.xml` is the file
+   * `feed.xml.ejs` and is sent as XML.
+   *
+   * ```ts
+   * ctx.render('posts/show', { post }) // views/posts/show.ejs
+   * ctx.render('posts/list', { posts }, { layout: false })
+   * ```
+   *
+   * @throws {Error} When the template doesn't exist, or its code throws.
+   */
+  render(name: string, locals?: object, options?: RenderOptions): void {
+    const body = this.app.render(name, { ctx: this, ...locals }, options)
+    const extension = extname(name).slice(1)
+    const type = Object.hasOwn(MEDIA_TYPES, extension) ? MEDIA_TYPES[extension] : undefined
+    this.response.set('content-type', type ?? 'text/html; charset=utf-8')
+    this.response.body = body
   }
 
   /**

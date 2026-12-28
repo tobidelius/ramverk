@@ -132,6 +132,10 @@ app.map('/', (routes) => {
     ctx.redirect(typeof returnTo === 'string' ? returnTo : '/posts', 303)
   })
 
+  routes.get('/about', (ctx) => {
+    ctx.render('about', { name: 'Blogs & more' })
+  })
+
   routes.post('/logout', (ctx) => {
     ctx.cookies.delete('user')
     ctx.redirect('/login', 303)

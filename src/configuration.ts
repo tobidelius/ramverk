@@ -111,6 +111,28 @@ export interface Configuration {
    * bodies are refused with a 413 error, before reading anything if the client sends the size.
    */
   'http.body.maxMultipartSize': number
+
+  /**
+   * Directories with templates for `app.render()` and `ctx.render()`. A template is taken from
+   * the first one that has it.
+   *
+   * Defaults to `views`, relative to where the process was started.
+   */
+  'views.paths': readonly (string | URL)[]
+
+  /**
+   * Layout for templates that don't choose one themselves, or false for none.
+   *
+   * Defaults to false.
+   */
+  'views.layout': string | false
+
+  /**
+   * Read templates only once, so changes need a restart.
+   *
+   * Defaults to true, except in the `development` environment.
+   */
+  'views.cache': boolean
 }
 
 /**

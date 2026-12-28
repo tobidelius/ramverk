@@ -75,6 +75,8 @@ app.map('/', (routes) => {
 
 Other paths now get a 404 response. See [Routing](guide/routing.md) for more.
 
+To send HTML pages, use templates with `ctx.render()`. See [Views](guide/views.md).
+
 ## Read a form or JSON body
 
 Ramverk parses forms, file uploads and JSON before your middleware runs. The result is in `ctx.request.body`:
@@ -110,6 +112,7 @@ Any other error becomes a 500 response. In development, the response includes th
 ## Next steps
 
 - [Routing](guide/routing.md)
+- [Views](guide/views.md)
 - [Request bodies](guide/bodies.md)
 - [File uploads](guide/uploads.md)
 - [Configuration](guide/configuration.md)

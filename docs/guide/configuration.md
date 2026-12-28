@@ -83,6 +83,14 @@ If a hook fails, `app.listener()` rejects and the app doesn't start.
 | `http.etag` | `true` | Add an `etag` to responses. See [Caching](caching.md#automatic-etags). |
 | `http.cookies.secret` | None | Secret for signed and encrypted cookies. See [Cookies](cookies.md#set-a-secret). |
 
+### Views
+
+| Key | Default | Description |
+| --- | --- | --- |
+| `views.paths` | `['views']` | Directories with templates. See [Views](views.md#directories). |
+| `views.layout` | `false` | Layout for templates that don't choose one. See [Views](views.md#layouts). |
+| `views.cache` | `false` in development, otherwise `true` | Read templates only once. |
+
 ### Limits
 
 Limits protect the app from requests that would use too much memory or disk. Sizes are in bytes. Each limit must be a non-negative integer or `Infinity`, or the app refuses to boot.

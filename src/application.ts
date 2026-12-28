@@ -8,6 +8,7 @@ import { Readable } from 'node:stream'
 import { inspect } from 'node:util'
 import compose, { type Middleware } from './compose.js'
 import type { Configuration } from './configuration.js'
+import Ejs, { type RenderOptions } from './ejs.js'
 import parseBody from './http/body.js'
 import { createEtag } from './http/cache.js'
 import Context from './http/context.js'
@@ -134,6 +135,9 @@ export default class Application extends Store<Configuration, 'config'> {
       'http.body.maxFileSize': 100 * 1024 * 1024,
       'http.body.maxFiles': 20,
       'http.body.maxMultipartSize': 110 * 1024 * 1024,
+      'views.paths': ['views'],
+      'views.layout': false,
+      'views.cache': env !== 'development',
     })
     this.env = env
   }
@@ -196,6 +200,36 @@ export default class Application extends Store<Configuration, 'config'> {
     this.#routes.map(prefix, routes as Routes<Params>)
     return this
   }
+
+  /**
+   * Render a template in `views.paths` to text, such as for an email. Use `ctx.render()` to send
+   * one as a response.
+   *
+   * ```ts
+   * app.render('mail/welcome', { user }, { layout: false }) // views/mail/welcome.ejs
+   * ```
+   *
+   * @throws {Error} When the template doesn't exist, or its code throws.
+   * @see Ejs for what templates can do.
+   */
+  render(name: string, locals?: object, options?: RenderOptions): string {
+    return this.#views.render(name, locals, options)
+  }
+
+  /**
+   * Template engine with the current configuration, which can change until the app is locked.
+   */
+  get #views(): Ejs {
+    if (this.#viewsCache) return this.#viewsCache
+    const views = new Ejs({
+      paths: this.get('views.paths'),
+      layout: this.get('views.layout'),
+      cache: this.get('views.cache'),
+    })
+    if (this.locked) this.#viewsCache = views
+    return views
+  }
+  #viewsCache?: Ejs
 
   /**
    * Add a hook for an event, after the hooks added before it.
